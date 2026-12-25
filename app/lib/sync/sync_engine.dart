@@ -502,7 +502,11 @@ class SyncEngine {
     // Whole percents, so a shrinking gap does not cause a stream of commands.
     final stepped = (nudge * 100).roundToDouble() / 100;
     final floor = needed && stepped == 0 ? (driftMs > 0 ? -0.01 : 0.01) : stepped;
-    _setRate(_timeline.rate * (1 + floor), nowMs);
+    final wanted = _timeline.rate * (1 + floor);
+    // At other speeds than normal, still only ask for steps the player has.
+    final step = tuning.rateStep > 0.01 ? tuning.rateStep : 0.001;
+    final steps = (wanted / step).round();
+    _setRate((steps * step * 1000).roundToDouble() / 1000, nowMs);
     final close = tuning.smooth ? _aloneMs : tuning.reloads ? 1000 : 500;
     health = size <= close ? SyncHealth.synced : _busy(nowMs);
   }

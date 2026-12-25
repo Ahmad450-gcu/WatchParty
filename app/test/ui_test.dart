@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -18,6 +19,7 @@ import 'package:watchparty/room/models.dart';
 import 'package:watchparty/room/room_controller.dart';
 import 'package:watchparty/sync/timeline.dart';
 import 'package:watchparty/ui/picture_editor.dart';
+import 'package:watchparty/ui/room/chat_media.dart';
 import 'package:watchparty/ui/room/chat_panel.dart';
 import 'package:watchparty/ui/room/control_bar.dart';
 import 'package:watchparty/ui/room/people.dart';
@@ -230,6 +232,127 @@ void main() {
     await finish(tester, room);
   });
 
+  testWidgets('says who joined and left, but not when a phone changes network',
+      (tester) async {
+    final room = await show(
+      tester,
+      snapshot(chat: [message('1', 'bob', 'hi')]),
+      (room) => ListenableBuilder(
+        listenable: room,
+        builder: (_, _) => ChatPanel(room: room, onDone: () {}),
+      ),
+    );
+    Map<String, dynamic> member(String id) =>
+        {'userId': id, 'name': id == 'cat' ? 'Cat' : 'Bob', 'playback': 'ready'};
+    Future<void> members(List<String> ids) async {
+      room.connection.onMessage({
+        't': 'members',
+        'members': [for (final id in ids) member(id)],
+        'hostId': 'ann',
+        'crowned': <String>[],
+      });
+      await tester.pump();
+    }
+
+    await members(['ann', 'bob', 'cat']);
+    expect(find.text('Cat joined'), findsOneWidget);
+    await members(['ann', 'bob']);
+    await tester.pump(const Duration(seconds: 3));
+    await members(['ann', 'bob', 'cat']);
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text('Cat left'), findsNothing);
+    expect(find.text('Cat joined'), findsOneWidget);
+    await members(['ann', 'cat']);
+    await tester.pump(const Duration(seconds: 7));
+    expect(find.text('Bob left'), findsOneWidget);
+    await finish(tester, room);
+  });
+
+  testWidgets('chat shows voice messages and photos on a narrow phone', (tester) async {
+    ChatMessage withMedia(String id, Map<String, dynamic> media, [String text = '']) =>
+        ChatMessage.fromJson({
+          'id': id,
+          'userId': 'bob',
+          'name': 'Bob',
+          'text': text,
+          'at': 0,
+          'media': media,
+          'reactions': <String, dynamic>{},
+        });
+    final room = await show(
+      tester,
+      snapshot(chat: [
+        withMedia('1', {
+          'id': 'v',
+          'kind': 'voice',
+          'durationMs': 65000,
+          'levels': [1, 5, 9],
+        }),
+        withMedia('2', {'id': 'p', 'kind': 'image', 'width': 4000, 'height': 300}, 'look'),
+        withMedia('3', {'id': 'x', 'kind': 'hologram'}, 'from the future'),
+      ]),
+      (room) => ChatPanel(room: room, onDone: () {}),
+      width: 320,
+      textScale: 1.6,
+    );
+    expect(find.byTooltip('Play voice message'), findsOneWidget);
+    expect(find.text('1:05'), findsOneWidget);
+    expect(find.bySemanticsLabel('Photo from Bob'), findsOneWidget);
+    expect(find.text('from the future', findRichText: true), findsOneWidget);
+    expect(find.byTooltip('Record a voice message'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.pump();
+    expect(find.byTooltip('Send'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await finish(tester, room);
+  });
+
+  testWidgets('a phone keeps speed and the rest in one menu', (tester) async {
+    final room = await show(
+      tester,
+      snapshot(),
+      (r) => ControlBar(
+        room: r,
+        volume: 1,
+        onVolume: (_) {},
+        fullScreen: false,
+        onFullScreen: () {},
+        onAdd: () {},
+      ),
+      width: 320,
+    );
+    await tester.tap(find.byTooltip('Speed and more'));
+    await tester.pumpAndSettle();
+    expect(find.text('Speed for everyone'), findsOneWidget);
+    expect(find.text('1.25'), findsOneWidget);
+    expect(find.textContaining('Play next'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('1.5'));
+    await tester.pumpAndSettle();
+    expect(find.text('Speed for everyone'), findsNothing);
+    await finish(tester, room);
+  });
+
+  test('a voice message is drawn with a few bars that keep its peaks', () {
+    final bars = barsFrom([for (var i = 0; i < 500; i++) i == 250 ? 9 : 1]);
+    expect(bars, hasLength(36));
+    expect(bars.where((b) => b == 9), hasLength(1));
+    expect(barsFrom([3, 4]), [3, 4]);
+  });
+
+  testWidgets('pictures for chat keep GIFs moving and stickers see-through', (tester) async {
+    await tester.runAsync(() async {
+      final photo = img.Image(width: 2400, height: 1200)..clear(img.ColorRgb8(200, 30, 60));
+      final sent = (await pictureForChat(img.encodeJpg(photo)))!;
+      expect((sent.width, sent.height, sent.gif), (1600, 800, false));
+      final gif = img.encodeGif(img.Image(width: 20, height: 10));
+      expect((await pictureForChat(gif))!.bytes, gif);
+      final sticker = img.Image(width: 64, height: 64, numChannels: 4);
+      expect((await pictureForChat(img.encodePng(sticker)))!.bytes.take(4), [137, 80, 78, 71]);
+      await expectLater(pictureForChat(Uint8List(40)), throwsA(anything));
+    });
+  });
+
   testWidgets('a friend\'s website is never opened without asking', (tester) async {
     const page = MediaItem(
       id: 'w',
@@ -427,7 +550,7 @@ void main() {
       createPlayer: (_) => player,
     );
     expect(player.interactive, isFalse);
-    await tester.tap(find.byTooltip('Subtitles and audio'));
+    await tester.tap(find.byTooltip('Quality and subtitles'));
     await tester.pump();
     expect(player.interactive, isTrue);
     expect(find.textContaining('own controls are on'), findsOneWidget);
