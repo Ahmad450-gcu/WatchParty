@@ -212,10 +212,12 @@ class RoomConnection {
 
   /// Sends a command and returns its id, which a rejection will quote.
   String send(String type, [Map<String, dynamic> fields = const {}]) {
-    final id = '$_session-${_nextId++}';
+    final id = newId();
     repeat(id, type, fields);
     return id;
   }
+
+  String newId() => '$_session-${_nextId++}';
 
   /// Sends a command again under the same id. The room carries it out once.
   void repeat(String id, String type, Map<String, dynamic> fields) =>

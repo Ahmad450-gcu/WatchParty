@@ -192,16 +192,20 @@ class RoomController extends ChangeNotifier {
       return;
     }
     if (message['t'] == 'ack') {
-      if (_waiting.remove(message['id']) != null) notifyListeners();
+      if (_waiting.remove(message['id']) != null) {
+        _sendWaiting();
+        notifyListeners();
+      }
       return;
     }
     if (message['t'] == 'reject' && _waiting.containsKey(message['id'])) {
       if (message['code'] == 'rate_limited') {
-        // Several went out together after a break. The rest follow.
+        // Many were written during a break. The rest follow.
         _sendLater ??= Timer(const Duration(seconds: 2), _sendWaiting);
         return;
       }
       _waiting.remove(message['id']);
+      _sendWaiting();
     }
     if (current == null) return;
 
@@ -619,8 +623,9 @@ class RoomController extends ChangeNotifier {
   /// What was being written, kept while another tab is open.
   String draft = '';
 
-  /// Chat messages the room has not confirmed, by command id. They are sent
-  /// again after a reconnection, and the room ignores any it already has.
+  /// Chat messages the room has not confirmed, by command id. They go one at a
+  /// time, so that they arrive in order. The first is sent again after a
+  /// reconnection, and the room ignores it when it already has it.
   final Map<String, Map<String, dynamic>> _waiting = {};
   Timer? _sendLater;
   Timer? _confirm;
@@ -629,18 +634,20 @@ class RoomController extends ChangeNotifier {
   int get waitingMessages => link == LinkState.online ? 0 : _waiting.length;
 
   void _say(Map<String, dynamic> message) {
-    _waiting[connection.send('chat.send', message)] = message;
-    _expectAnswer();
+    _waiting[connection.newId()] = message;
+    if (_waiting.length == 1) _sendWaiting();
     if (link != LinkState.online) notifyListeners();
   }
 
   void _sendWaiting() {
     _sendLater?.cancel();
     _sendLater = null;
-    for (final MapEntry(key: id, value: message) in _waiting.entries) {
-      connection.repeat(id, 'chat.send', message);
-    }
-    if (_waiting.isNotEmpty) _expectAnswer();
+    _confirm?.cancel();
+    _confirm = null;
+    final next = _waiting.entries.firstOrNull;
+    if (next == null || _disposed) return;
+    connection.repeat(next.key, 'chat.send', next.value);
+    _expectAnswer();
   }
 
   /// A link can be dead for a while before the device notices.
