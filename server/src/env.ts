@@ -7,6 +7,8 @@ export interface Env {
   LIMIT_WRITE: RateLimit;
   /** Public address of this service, used in invite links. */
   PUBLIC_URL: string;
+  /** The Android app's signing certificate, so that invite links open the app. */
+  ANDROID_CERT?: string;
   /** Where people get the app. The invite page links to it when set. */
   DOWNLOAD_URL?: string;
   TOKEN_SECRET: string;

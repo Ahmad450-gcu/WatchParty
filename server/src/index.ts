@@ -310,6 +310,15 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return preview ? invitePage(token, preview, env.DOWNLOAD_URL) : missingInvitePage();
   }
   if (path === "/player/youtube") return youtubePlayerPage();
+  if (path === "/.well-known/assetlinks.json") {
+    if (!env.ANDROID_CERT) throw new HttpError(404, "not_found");
+    return Response.json([
+      {
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: { namespace: "android_app", package_name: "com.watchpartyapp.watchparty", sha256_cert_fingerprints: [env.ANDROID_CERT] },
+      },
+    ]);
+  }
   if (path === "/health") return new Response("ok");
   throw new HttpError(404, "not_found");
 }

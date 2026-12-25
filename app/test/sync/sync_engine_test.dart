@@ -299,11 +299,21 @@ void main() {
     });
   });
 
+  for (final state in [TimelineState.playing, TimelineState.paused]) {
+    test('joining a film that is ${state.name} tells the others once', () {
+      final h = Harness(FakePlayer(), SyncTuning.web)
+        ..set(state, 20000)
+        ..run(12000);
+      expect(h.statuses, [false]);
+    });
+  }
+
   group('stalls', () {
     test('report an advert that claims to be playing, then recovery', () {
       final h = Harness(FakePlayer(), SyncTuning.web)
         ..set(TimelineState.playing, 0)
         ..run(10000);
+      h.statuses.clear();
       h.player.advertUntil = h.player.now + 6000;
       h.run(5000);
       expect(h.statuses, [true]);
@@ -318,7 +328,7 @@ void main() {
         ..run(12000);
       h.player.busyUntil = h.player.now + 800;
       h.run(5000);
-      expect(h.statuses, isEmpty);
+      expect(h.statuses, isNot(contains(true)));
     });
   });
 

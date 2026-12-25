@@ -4,6 +4,7 @@
   "scripts": {
     "test": "vitest run",
     "dev": "wrangler dev",
+    "deploy": "wrangler deploy -c wrangler.production.jsonc",
     "typecheck": "tsc",
     "types": "wrangler types"
   },
