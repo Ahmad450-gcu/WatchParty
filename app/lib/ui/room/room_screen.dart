@@ -266,7 +266,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _room.connection.retryNow();
+      _room.connection.wake();
       _room.setSuspended(false);
     } else if (state == AppLifecycleState.paused &&
         !(_room.player?.allowsBackground ?? true)) {

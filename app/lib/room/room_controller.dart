@@ -187,8 +187,21 @@ class RoomController extends ChangeNotifier {
       // Revisions restart from the server's view after a reconnection.
       _engine?.reset();
       _syncPlayer();
+      _sendWaiting();
       notifyListeners();
       return;
+    }
+    if (message['t'] == 'ack') {
+      if (_waiting.remove(message['id']) != null) notifyListeners();
+      return;
+    }
+    if (message['t'] == 'reject' && _waiting.containsKey(message['id'])) {
+      if (message['code'] == 'rate_limited') {
+        // Several went out together after a break. The rest follow.
+        _sendLater ??= Timer(const Duration(seconds: 2), _sendWaiting);
+        return;
+      }
+      _waiting.remove(message['id']);
     }
     if (current == null) return;
 
@@ -501,8 +514,8 @@ class RoomController extends ChangeNotifier {
 
   /// Sends a playback command and notices when nobody answers.
   void _ask(String type, [Map<String, dynamic> fields = const {}]) {
+    if (!_online) return;
     _onItem(type, fields);
-    if (link != LinkState.online) return;
     _answer ??= Timer(const Duration(seconds: 3), () {
       _answer = null;
       _askedPlaying = null;
@@ -575,14 +588,22 @@ class RoomController extends ChangeNotifier {
   }
 
   double get rate => room?.timeline.rate ?? 1;
-  void setRate(double rate) => _onItem('rate', {'rate': rate});
-  void skip() => _onItem('skip');
+  void setRate(double rate) => _online ? _onItem('rate', {'rate': rate}) : null;
+  void skip() => _online ? _onItem('skip') : null;
   void resync() => _engine?.forceResync(monotonicMs());
 
+  /// Whether the room can be reached. Says so when it can't, so that a press is
+  /// never simply lost.
+  bool get _online {
+    if (link == LinkState.online) return true;
+    if (!_disposed) _notices.add("You're offline. Try again once you're reconnected.");
+    return false;
+  }
+
   void watchNow(MediaItem item) =>
-      connection.send('load', {'item': item.toInput()});
+      _online ? connection.send('load', {'item': item.toInput()}) : null;
   void addToQueue(MediaItem item) =>
-      connection.send('queue.add', {'item': item.toInput()});
+      _online ? connection.send('queue.add', {'item': item.toInput()}) : null;
   void removeFromQueue(String itemId) =>
       connection.send('queue.remove', {'itemId': itemId});
   void moveInQueue(String itemId, int toIndex) =>
@@ -592,8 +613,43 @@ class RoomController extends ChangeNotifier {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
     _saidTyping = double.negativeInfinity;
-    connection.send('chat.send', {'text': trimmed, 'replyTo': ?replyTo});
+    _say({'text': trimmed, 'replyTo': ?replyTo});
   }
+
+  /// What was being written, kept while another tab is open.
+  String draft = '';
+
+  /// Chat messages the room has not confirmed, by command id. They are sent
+  /// again after a reconnection, and the room ignores any it already has.
+  final Map<String, Map<String, dynamic>> _waiting = {};
+  Timer? _sendLater;
+  Timer? _confirm;
+
+  /// How many messages wait for the connection to come back.
+  int get waitingMessages => link == LinkState.online ? 0 : _waiting.length;
+
+  void _say(Map<String, dynamic> message) {
+    _waiting[connection.send('chat.send', message)] = message;
+    _expectAnswer();
+    if (link != LinkState.online) notifyListeners();
+  }
+
+  void _sendWaiting() {
+    _sendLater?.cancel();
+    _sendLater = null;
+    for (final MapEntry(key: id, value: message) in _waiting.entries) {
+      connection.repeat(id, 'chat.send', message);
+    }
+    if (_waiting.isNotEmpty) _expectAnswer();
+  }
+
+  /// A link can be dead for a while before the device notices.
+  void _expectAnswer() => _confirm ??= Timer(const Duration(seconds: 8), () {
+        _confirm = null;
+        if (_waiting.isNotEmpty && link == LinkState.online && _sendLater == null) {
+          connection.restart();
+        }
+      });
 
   /// How many pictures and voice messages are on their way.
   int sendingMedia = 0;
@@ -618,7 +674,7 @@ class RoomController extends ChangeNotifier {
     try {
       final id = await api.sendMedia(state.roomId, bytes);
       if (_disposed) return false;
-      connection.send('chat.send', {
+      _say({
         'text': text.trim(),
         'replyTo': ?replyTo,
         'media': {
@@ -693,6 +749,7 @@ class RoomController extends ChangeNotifier {
 
   Future<void> setBlocked(String userId, {required bool blocked}) async {
     await api.setBlocked(userId, blocked: blocked);
+    if (_disposed) return;
     this.blocked = blocked
         ? {...this.blocked, userId}
         : this.blocked.difference({userId});
@@ -713,6 +770,8 @@ class RoomController extends ChangeNotifier {
       t.cancel();
     }
     quieten.dispose();
+    _sendLater?.cancel();
+    _confirm?.cancel();
     _answered();
     if (end == null) connection.leave();
     _dropPlayer();

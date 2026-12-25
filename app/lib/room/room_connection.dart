@@ -43,6 +43,7 @@ class RoomConnection {
   Timer? _retry;
   Timer? _ping;
   Timer? _clockTimer;
+  Timer? _wakeCheck;
   int _attempts = 0;
   int _nextId = 0;
 
@@ -75,6 +76,7 @@ class RoomConnection {
         return;
       }
       _lastHeard = monotonicMs();
+      clock.renew();
       _subscription = channel.stream.listen(
         _receive,
         onDone: () => _dropped(generation, channel.closeCode),
@@ -167,6 +169,22 @@ class RoomConnection {
     }
   }
 
+  /// For when the app is looked at again. The connection may have died, and the
+  /// clock may have stood still, without anything having said so.
+  void wake() {
+    if (_retry?.isActive ?? false) return retryNow();
+    if (_finished || _subscription == null) return;
+    final generation = _generation;
+    final asked = monotonicMs();
+    clock.renew();
+    _channel?.sink.add('ping');
+    unawaited(_measureClock(5));
+    _wakeCheck?.cancel();
+    _wakeCheck = Timer(const Duration(seconds: 5), () {
+      if (_lastHeard < asked) _dropped(generation, null);
+    });
+  }
+
   /// For when the room stopped answering although the link looks fine.
   void restart() => _dropped(_generation, null);
 
@@ -174,6 +192,7 @@ class RoomConnection {
     _retry?.cancel();
     _ping?.cancel();
     _clockTimer?.cancel();
+    _wakeCheck?.cancel();
     _subscription?.cancel();
     _subscription = null;
     unawaited(_channel?.sink.close().catchError((_) {}));
@@ -194,9 +213,13 @@ class RoomConnection {
   /// Sends a command and returns its id, which a rejection will quote.
   String send(String type, [Map<String, dynamic> fields = const {}]) {
     final id = '$_session-${_nextId++}';
-    _write({'t': type, 'id': id, ...fields});
+    repeat(id, type, fields);
     return id;
   }
+
+  /// Sends a command again under the same id. The room carries it out once.
+  void repeat(String id, String type, Map<String, dynamic> fields) =>
+      _write({'t': type, 'id': id, ...fields});
 
   void leave() {
     _write({'t': 'leave'});
