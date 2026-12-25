@@ -1,0 +1,8 @@
+CREATE TABLE operator_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL,
+  note TEXT NOT NULL
+);
+CREATE TABLE blocked_terms (term TEXT PRIMARY KEY);

@@ -1,0 +1,5 @@
+# Copy to .dev.vars and fill in.
+TOKEN_SECRET=
+LIVEKIT_URL=
+LIVEKIT_KEY=
+LIVEKIT_SECRET=
