@@ -3,3 +3,5 @@
 *.webp binary
 *.ico binary
 *.ttf binary
+# Generated files are compared exactly, so keep their line endings.
+app/android/app/src/main/assets/party/party.js text eol=lf
