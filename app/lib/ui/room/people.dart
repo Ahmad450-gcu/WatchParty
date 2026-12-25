@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:livekit_client/livekit_client.dart' show VideoTrackRenderer, VideoViewFit;
+import 'package:livekit_client/livekit_client.dart'
+    show VideoTrackRenderer, VideoViewFit;
 import 'package:share_plus/share_plus.dart';
 
 import '../../call/call_controller.dart';
+import '../../call/device_switch.dart';
 import '../../room/api.dart';
 import '../../room/models.dart';
 import '../../room/room_controller.dart';
@@ -45,7 +47,8 @@ class Faces extends StatelessWidget {
     final extra = people.length - most;
     return Semantics(
       button: true,
-      label: '${people.length} ${people.length == 1 ? 'person' : 'people'} here: '
+      label:
+          '${people.length} ${people.length == 1 ? 'person' : 'people'} here: '
           '${people.map((m) => m.name).join(', ')}',
       excludeSemantics: true,
       onTap: onTap,
@@ -86,7 +89,12 @@ class Faces extends StatelessWidget {
 
 /// Everyone whose camera is on. Takes no space when nobody's is.
 class Cameras extends StatelessWidget {
-  const Cameras({required this.room, required this.call, required this.grid, super.key});
+  const Cameras({
+    required this.room,
+    required this.call,
+    required this.grid,
+    super.key,
+  });
   final RoomController room;
   final CallController call;
 
@@ -109,7 +117,8 @@ class Cameras extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
           itemCount: tiles.length,
           separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (_, i) => AspectRatio(aspectRatio: 4 / 3, child: tiles[i]),
+          itemBuilder: (_, i) =>
+              AspectRatio(aspectRatio: 4 / 3, child: tiles[i]),
         ),
       );
     }
@@ -144,12 +153,17 @@ class _Camera extends StatelessWidget {
       child: AnimatedContainer(
         duration: Motion.quick,
         clipBehavior: Clip.antiAlias,
-        decoration: const BoxDecoration(color: Palette.raised, borderRadius: Shape.control),
+        decoration: const BoxDecoration(
+          color: Palette.raised,
+          borderRadius: Shape.control,
+        ),
         foregroundDecoration: BoxDecoration(
           borderRadius: Shape.control,
           border: Border.all(
             width: voice.speaking ? 2 : 1,
-            color: voice.speaking ? Palette.seat(voice.userId) : Palette.hairline,
+            color: voice.speaking
+                ? Palette.seat(voice.userId)
+                : Palette.hairline,
           ),
         ),
         child: Stack(
@@ -208,19 +222,28 @@ class CallButtons extends StatelessWidget {
         label: Text(busy ? 'Joining…' : 'Join voice'),
       );
     }
-    Widget toggle(bool on, IconData yes, IconData no, String tip, VoidCallback tap) =>
-        IconButton(
-          tooltip: tip,
-          isSelected: on,
-          icon: Icon(on ? yes : no),
-          style: on
-              ? const ButtonStyle(
-                  backgroundColor: WidgetStatePropertyAll(Palette.butter),
-                  foregroundColor: WidgetStatePropertyAll(Palette.onButter),
-                )
-              : null,
-          onPressed: tap,
-        );
+    Widget toggle(
+      DeviceSwitch device,
+      IconData yes,
+      IconData no,
+      String tip,
+      VoidCallback tap,
+    ) {
+      final on = device.on;
+      return IconButton(
+        tooltip: tip,
+        isSelected: on,
+        icon: device.busy ? Spinner(size: 16, color: on ? Palette.onButter : Palette.soft) : Icon(on ? yes : no),
+        style: on
+            ? const ButtonStyle(
+                backgroundColor: WidgetStatePropertyAll(Palette.butter),
+                foregroundColor: WidgetStatePropertyAll(Palette.onButter),
+              )
+            : null,
+        onPressed: tap,
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
@@ -231,13 +254,21 @@ class CallButtons extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          toggle(call.live, Ic.micFill, Ic.micOff,
-              call.micOn ? 'Mute microphone' : 'Unmute microphone',
-              () => call.setMic(!call.micOn)),
+          toggle(
+            call.mic,
+            Ic.micFill,
+            Ic.micOff,
+            call.micOn ? 'Mute microphone' : 'Unmute microphone',
+            () => call.setMic(!call.micOn),
+          ),
           const SizedBox(width: 2),
-          toggle(call.cameraOn, Ic.cameraFill, Ic.cameraOff,
-              call.cameraOn ? 'Turn camera off' : 'Turn camera on',
-              () => call.setCamera(!call.cameraOn)),
+          toggle(
+            call.camera,
+            Ic.cameraFill,
+            Ic.cameraOff,
+            call.camera.on ? 'Turn camera off' : 'Turn camera on',
+            () => call.camera.set(!call.camera.on),
+          ),
           const SizedBox(width: 2),
           IconButton(
             tooltip: 'Leave voice',
@@ -267,7 +298,10 @@ class PeoplePanel extends StatelessWidget {
             children: [
               for (final member in state.members)
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
                   child: Row(
                     children: [
                       Opacity(
@@ -312,7 +346,9 @@ class PeoplePanel extends StatelessWidget {
                             voice.muted ? Ic.micOff : Ic.micFill,
                             size: 15,
                             color: voice.muted ? Palette.muted : Palette.good,
-                            semanticLabel: voice.muted ? 'Muted' : 'Microphone on',
+                            semanticLabel: voice.muted
+                                ? 'Muted'
+                                : 'Microphone on',
                           ),
                         ),
                       if (state.isHost && member.userId != state.me)
@@ -322,7 +358,10 @@ class PeoplePanel extends StatelessWidget {
                               : 'Give ${member.name} a crown',
                           isSelected: state.hasCrown(member.userId),
                           icon: const Icon(Ic.crown),
-                          selectedIcon: const Icon(Ic.crownFill, color: Palette.butter),
+                          selectedIcon: const Icon(
+                            Ic.crownFill,
+                            color: Palette.butter,
+                          ),
                           onPressed: () => room.setCrown(
                             member.userId,
                             on: !state.hasCrown(member.userId),
@@ -346,7 +385,7 @@ class PeoplePanel extends StatelessWidget {
             child: Text(
               state.isHost
                   ? 'Press the crown beside a name to let that person play, pause, '
-                      'skip and choose films.'
+                        'skip and choose films.'
                   : 'People with a crown control the film. ${state.hostName} hands them out.',
               style: Type.small,
             ),
@@ -367,21 +406,21 @@ class PeoplePanel extends StatelessWidget {
   }
 
   String _describe(RoomSnapshot state, Member member) => [
-        if (member.userId == state.hostId)
-          'Host'
-        else if (state.hasCrown(member.userId))
-          'Has a crown',
-        if (room.blocked.contains(member.userId)) 'Blocked',
-        if (state.current != null)
-          switch (member.playback) {
-            PlaybackStatus.ready => 'Watching',
-            PlaybackStatus.loading => 'Getting ready',
-            PlaybackStatus.stalled => 'Buffering',
-            PlaybackStatus.failed => member.reason ?? "Can't play this",
-          }
-        else
-          'Here',
-      ].join(' · ');
+    if (member.userId == state.hostId)
+      'Host'
+    else if (state.hasCrown(member.userId))
+      'Has a crown',
+    if (room.blocked.contains(member.userId)) 'Blocked',
+    if (state.current != null)
+      switch (member.playback) {
+        PlaybackStatus.ready => 'Watching',
+        PlaybackStatus.loading => 'Getting ready',
+        PlaybackStatus.stalled => 'Buffering',
+        PlaybackStatus.failed => member.reason ?? "Can't play this",
+      }
+    else
+      'Here',
+  ].join(' · ');
 }
 
 class PersonMenu extends StatelessWidget {
@@ -398,19 +437,24 @@ class PersonMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Builder(
-        builder: (button) => IconButton(
-          tooltip: 'Options for $name',
-          icon: const Icon(Ic.more),
-          onPressed: () => showActions(context, _entries(context), at: below(button)),
-        ),
-      );
+    builder: (button) => IconButton(
+      tooltip: 'Options for $name',
+      icon: const Icon(Ic.more),
+      onPressed: () =>
+          showActions(context, _entries(context), at: below(button)),
+    ),
+  );
 
   List<MenuAction> _entries(BuildContext context) {
     final state = room.room!;
     final blocked = room.blocked.contains(userId);
     return [
       if (state.isHost && state.member(userId) != null) ...[
-        MenuAction(Ic.crown, 'Hand over the room…', () => _confirmHost(context)),
+        MenuAction(
+          Ic.crown,
+          'Hand over the room…',
+          () => _confirmHost(context),
+        ),
         MenuAction(Ic.kick, 'Remove from room', () => _confirmRemove(context)),
       ],
       MenuAction(
@@ -447,7 +491,8 @@ class PersonMenu extends StatelessWidget {
     final sure = await confirm(
       context,
       title: 'Make $name the host?',
-      detail: 'The room becomes theirs: they hand out crowns, lock the room and '
+      detail:
+          'The room becomes theirs: they hand out crowns, lock the room and '
           'remove people. You keep a crown.',
       yes: 'Make host',
     );
@@ -494,7 +539,10 @@ Future<void> showReport(
           for (final MapEntry(:key, :value) in reasons.entries)
             Pressable(
               onTap: () => Navigator.pop(context, key),
-              padding: EdgeInsets.symmetric(horizontal: 10, vertical: isDesktop ? 9 : 14),
+              padding: EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: isDesktop ? 9 : 14,
+              ),
               child: Row(
                 children: [
                   Expanded(child: Text(value, style: Type.label)),
@@ -515,104 +563,111 @@ Future<void> showReport(
       messageId: message?.id,
     );
     if (context.mounted) {
-      showNotice(context, "Report sent. You can also block $name so you don't see them.");
+      showNotice(
+        context,
+        "Report sent. You can also block $name so you don't see them.",
+      );
     }
   } on ApiException catch (error) {
     if (context.mounted) showNotice(context, explainError(error.code));
   }
 }
 
-Future<void> showInvite(BuildContext context, RoomController room) =>
-    showPanel<void>(
-      context,
-      (context) => ListenableBuilder(
-        listenable: room,
-        builder: (context, _) {
-          final state = room.room;
-          final link = room.inviteLink;
-          if (state == null || link == null) return const SizedBox();
-          return Panel(
-            title: 'Invite friends',
-            detail: state.settings.locked
-                ? null
-                : 'Anyone with the link or code can join this room.',
-            width: 400,
-            actions: [
-              if (state.isHost)
-                TextButton(
-                  onPressed: room.renewInvite,
-                  child: const Text('Replace link and code'),
-                ),
-              OutlinedButton(
-                onPressed: () => Navigator.maybePop(context),
-                child: const Text('Done'),
-              ),
-            ],
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (state.settings.locked)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: Row(
-                      children: [
-                        const Icon(Ic.lock, size: 16, color: Palette.warn),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'The room is locked, so new people cannot join yet.',
-                            style: Type.label.copyWith(color: Palette.warn),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                Ticket(
-                  stubWidth: 76,
-                  stub: const Center(child: Mark(size: 34, color: Palette.onButter)),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 8, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Room code',
-                          style: Type.label.copyWith(color: Palette.onButter),
-                        ),
-                        const SizedBox(height: 2),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: SelectableText(
-                            state.invite.spokenCode,
-                            style: Type.display.copyWith(
-                              fontSize: 34,
-                              letterSpacing: 1.5,
-                              color: Palette.onButter,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                if (isDesktop)
-                  CopyButton(text: link, label: 'Copy invite link', filled: true)
-                else
-                  FilledButton.icon(
-                    style: lightButton,
-                    onPressed: () => SharePlus.instance.share(
-                      ShareParams(text: 'Watch with me: $link'),
-                    ),
-                    icon: const Icon(Ic.invite),
-                    label: const Text('Share invite link'),
-                  ),
-                const SizedBox(height: 6),
-              ],
+Future<void> showInvite(
+  BuildContext context,
+  RoomController room,
+) => showPanel<void>(
+  context,
+  (context) => ListenableBuilder(
+    listenable: room,
+    builder: (context, _) {
+      final state = room.room;
+      final link = room.inviteLink;
+      if (state == null || link == null) return const SizedBox();
+      return Panel(
+        title: 'Invite friends',
+        detail: state.settings.locked
+            ? null
+            : 'Anyone with the link or code can join this room.',
+        width: 400,
+        actions: [
+          if (state.isHost)
+            TextButton(
+              onPressed: room.renewInvite,
+              child: const Text('Replace link and code'),
             ),
-          );
-        },
-      ),
-    );
+          OutlinedButton(
+            onPressed: () => Navigator.maybePop(context),
+            child: const Text('Done'),
+          ),
+        ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (state.settings.locked)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Row(
+                  children: [
+                    const Icon(Ic.lock, size: 16, color: Palette.warn),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'The room is locked, so new people cannot join yet.',
+                        style: Type.label.copyWith(color: Palette.warn),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Ticket(
+              stubWidth: 76,
+              stub: const Center(
+                child: Mark(size: 34, color: Palette.onButter),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 8, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Room code',
+                      style: Type.label.copyWith(color: Palette.onButter),
+                    ),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: SelectableText(
+                        state.invite.spokenCode,
+                        style: Type.display.copyWith(
+                          fontSize: 34,
+                          letterSpacing: 1.5,
+                          color: Palette.onButter,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            if (isDesktop)
+              CopyButton(text: link, label: 'Copy invite link', filled: true)
+            else
+              FilledButton.icon(
+                style: lightButton,
+                onPressed: () => SharePlus.instance.share(
+                  ShareParams(text: 'Watch with me: $link'),
+                ),
+                icon: const Icon(Ic.invite),
+                label: const Text('Share invite link'),
+              ),
+            const SizedBox(height: 6),
+          ],
+        ),
+      );
+    },
+  ),
+);

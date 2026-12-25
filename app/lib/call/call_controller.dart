@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../room/api.dart';
+import 'device_switch.dart';
 
 enum CallState { off, connecting, on, reconnecting }
 
@@ -32,7 +33,23 @@ class CallController extends ChangeNotifier {
   lk.EventsListener<lk.RoomEvent>? _events;
   CallState state = CallState.off;
   bool micOn = false;
-  bool cameraOn = false;
+  late final mic = DeviceSwitch(
+    (on) async => _room?.localParticipant?.setMicrophoneEnabled(on),
+    onChanged: _changed,
+    onFailed: () {
+      micOn = false;
+      _tell(
+        "Couldn't use the microphone. Check that it's connected and allowed.",
+      );
+    },
+  );
+  late final camera = DeviceSwitch(
+    (on) async => _room?.localParticipant?.setCameraEnabled(on),
+    onChanged: _changed,
+    onFailed: () => _tell(
+      "Couldn't use the camera. Check that it's connected and allowed.",
+    ),
+  );
   bool pushToTalk = false;
   bool _talkHeld = false;
   bool _disposed = false;
@@ -108,9 +125,11 @@ class CallController extends ChangeNotifier {
       _set(CallState.on);
     } on ApiException catch (error) {
       await _end();
-      _tell(error.code == 'disabled'
-          ? "Voice isn't available right now."
-          : "Couldn't join voice. Try again.");
+      _tell(
+        error.code == 'disabled'
+            ? "Voice isn't available right now."
+            : "Couldn't join voice. Try again.",
+      );
     } on Object catch (error) {
       debugPrint('Voice failed: $error');
       await _end();
@@ -138,26 +157,7 @@ class CallController extends ChangeNotifier {
     await _applyMic();
   }
 
-  Future<void> _applyMic() async {
-    try {
-      await _room?.localParticipant?.setMicrophoneEnabled(live);
-    } on Object {
-      micOn = false;
-      _tell("Couldn't use the microphone. Check that it's connected and allowed.");
-    }
-    _changed();
-  }
-
-  Future<void> setCamera(bool on) async {
-    try {
-      await _room?.localParticipant?.setCameraEnabled(on);
-      cameraOn = on && joined;
-    } on Object {
-      cameraOn = false;
-      _tell("Couldn't use the camera. Check that it's connected and allowed.");
-    }
-    _changed();
-  }
+  Future<void> _applyMic() => mic.set(live);
 
   void setBlocked(Set<String> userIds) {
     _blocked = userIds;
@@ -167,7 +167,8 @@ class CallController extends ChangeNotifier {
 
   /// Blocked people are not merely hidden: their sound is never received.
   void _applyBlocked() {
-    for (final p in _room?.remoteParticipants.values ?? const <lk.RemoteParticipant>[]) {
+    for (final p
+        in _room?.remoteParticipants.values ?? const <lk.RemoteParticipant>[]) {
       final block = _blocked.contains(p.identity);
       for (final publication in p.trackPublications.values) {
         if (block && publication.subscribed) {
@@ -181,8 +182,10 @@ class CallController extends ChangeNotifier {
 
   void _changed() {
     if (_disposed) return;
-    othersSpeaking.value = _room?.remoteParticipants.values
-            .any((p) => p.isSpeaking && !_blocked.contains(p.identity)) ??
+    othersSpeaking.value =
+        _room?.remoteParticipants.values.any(
+          (p) => p.isSpeaking && !_blocked.contains(p.identity),
+        ) ??
         false;
     notifyListeners();
   }
@@ -201,7 +204,8 @@ class CallController extends ChangeNotifier {
     final room = _room;
     _room = null;
     micOn = false;
-    cameraOn = false;
+    mic.reset();
+    camera.reset();
     _talkHeld = false;
     _set(CallState.off);
     room?.removeListener(_changed);
