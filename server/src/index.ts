@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_MEDIA_BYTES, MEDIA_LIMITS, sniff } from "./media";
 import type { Env } from "./env";
 import { callToken } from "./livekit";
 import { alertIfSevere, isOperator, operatorApi } from "./operator";
@@ -217,6 +218,33 @@ async function api(request: Request, env: Env, path: string): Promise<Response> 
     if (!env.LIVEKIT_URL || (await flags(env)).calls === false) throw new HttpError(503, "disabled");
     if (!(await room(env, call[1]!).isPresent(user.id))) throw new HttpError(403, "not_allowed");
     return Response.json({ url: env.LIVEKIT_URL, token: await callToken(env, call[1]!, user) });
+  }
+
+  const upload = /^\/v1\/rooms\/([\w-]{22})\/media$/.exec(path);
+  if (upload && request.method === "POST") {
+    await limit(env.LIMIT_WRITE, `media:${user.id}`);
+    if ((await flags(env)).chatMedia === false) throw new HttpError(503, "disabled");
+    if (Number(request.headers.get("content-length") ?? 0) > MAX_MEDIA_BYTES) throw new HttpError(413, "too_large");
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    const found = sniff(bytes);
+    if (!found) throw new HttpError(400, "invalid");
+    if (bytes.length > MEDIA_LIMITS[found.kind]) throw new HttpError(413, "too_large");
+    const saved = await room(env, upload[1]!).addMedia(user.id, bytes);
+    if (!saved) throw new HttpError(403, "not_allowed");
+    return Response.json(saved, { status: 201 });
+  }
+  const attached = /^\/v1\/rooms\/([\w-]{22})\/media\/([\w-]{22})$/.exec(path);
+  if (attached && request.method === "GET") {
+    const file = await room(env, attached[1]!).getMedia(user.id, attached[2]!);
+    if (!file) throw new HttpError(404, "not_found");
+    return new Response(file.bytes, {
+      headers: {
+        "content-type": file.type,
+        "cache-control": "private, max-age=604800, immutable",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'",
+      },
+    });
   }
 
   if (route === "POST /v1/reports") {

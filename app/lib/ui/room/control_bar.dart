@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../room/models.dart';
 import '../../room/room_controller.dart';
 import '../../sync/sync_engine.dart';
 import '../icons.dart';
@@ -44,6 +45,9 @@ class ControlBar extends StatelessWidget {
     final hasStatus = controlsHoldStatus(context);
     // A phone on its side: one row, so the film keeps the height.
     final flat = !wide && hasStatus && MediaQuery.sizeOf(context).height < 480;
+    // YouTube's own controls come with its own bar, and one is enough.
+    final bar = !(state.current!.provider == MediaProvider.youtube &&
+        room.player?.siteControls.value == true);
 
     // Tips open over the seek bar, never over the film, which would hide them.
     return TooltipTheme(
@@ -56,7 +60,7 @@ class ControlBar extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!flat) ...[
+            if (!flat && bar) ...[
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: wide ? 0 : 8),
                 child: SeekBar(room: room, enabled: can),
@@ -77,7 +81,8 @@ class ControlBar extends StatelessWidget {
                   icon: const _Ten(Ic.skipAhead),
                   onPressed: can ? () => room.seekBy(10000) : null,
                 ),
-                if (state.queue.isNotEmpty)
+                // On a phone this is among the playback options.
+                if (wide && state.queue.isNotEmpty)
                   IconButton(
                     tooltip: 'Play next: ${state.queue.first.title}',
                     icon: const Icon(Ic.next),
@@ -85,7 +90,7 @@ class ControlBar extends StatelessWidget {
                   ),
                 SizedBox(width: wide ? 10 : 2),
                 Expanded(
-                  child: flat
+                  child: flat && bar
                       ? Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           child: SeekBar(room: room, enabled: can),
@@ -123,9 +128,11 @@ class ControlBar extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                 ],
-                if (room.player?.siteControls.value case final open?)
+                PlaybackOptions(room: room, compact: !wide),
+                if (room.player?.siteControls.value case final open?
+                    when wide || open)
                   IconButton(
-                    tooltip: open ? 'Done' : 'Subtitles and audio',
+                    tooltip: open ? 'Done' : siteControlsLabel(room),
                     isSelected: open,
                     icon: const Icon(Ic.captions),
                     onPressed: room.toggleSiteControls,
@@ -155,6 +162,134 @@ class ControlBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the source's own controls are good for.
+String siteControlsLabel(RoomController room) =>
+    switch (room.room?.current?.provider) {
+      MediaProvider.youtube => 'Quality and subtitles',
+      MediaProvider.web => 'Quality and more on the site',
+      _ => 'Subtitles and audio',
+    };
+
+const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+String speedLabel(double rate) =>
+    '${rate.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '')}×';
+
+/// The film's speed, which is the same for everyone. On a phone it also holds
+/// what has no room of its own in the row.
+class PlaybackOptions extends StatelessWidget {
+  const PlaybackOptions({required this.room, required this.compact, super.key});
+  final RoomController room;
+  final bool compact;
+
+  void _open(BuildContext context) {
+    final state = room.room!;
+    showActions(
+      context,
+      at: below(context),
+      header: (menu) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+            child: Text(
+              state.canControl ? 'Speed for everyone' : 'Speed, set by ${state.hostName}',
+              style: Type.small,
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (final speed in speeds)
+                _Speed(
+                  speed: speed,
+                  chosen: (speed - room.rate).abs() < 0.01,
+                  onTap: state.canControl
+                      ? () {
+                          Navigator.pop(menu);
+                          room.setRate(speed);
+                        }
+                      : null,
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+        ],
+      ),
+      [
+        if (compact) ...[
+          if (room.player?.siteControls.value == false)
+            MenuAction(Ic.captions, siteControlsLabel(room), room.toggleSiteControls),
+          if (state.queue.isNotEmpty && state.canControl)
+            MenuAction(Ic.next, 'Play next: ${state.queue.first.title}', room.skip),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Builder(
+        builder: (context) => IconButton(
+          tooltip: compact ? 'Speed and more' : 'Speed',
+          icon: room.rate == 1
+              ? Icon(compact ? Ic.more : Ic.gauge)
+              : FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    speedLabel(room.rate),
+                    textScaler: TextScaler.noScaling,
+                    style: Type.digits.copyWith(
+                      color: Palette.butter,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+          onPressed: () => _open(context),
+        ),
+      );
+}
+
+class _Speed extends StatelessWidget {
+  const _Speed({required this.speed, required this.chosen, required this.onTap});
+  final double speed;
+  final bool chosen;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        selected: chosen,
+        label: 'Speed ${speedLabel(speed)}',
+        excludeSemantics: true,
+        child: Pressable(
+          onTap: onTap,
+          radius: Shape.small,
+          padding: EdgeInsets.zero,
+          child: Container(
+            alignment: Alignment.center,
+            width: isDesktop ? 38 : 44,
+            height: isDesktop ? 30 : 44,
+            decoration: BoxDecoration(
+              color: chosen ? Palette.butter : null,
+              borderRadius: Shape.small,
+            ),
+            child: Text(
+              speedLabel(speed).replaceFirst('×', ''),
+              textScaler: TextScaler.noScaling,
+              style: Type.digits.copyWith(
+                color: chosen
+                    ? Palette.onButter
+                    : onTap == null
+                        ? Palette.muted
+                        : Palette.text,
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 /// An arrow with the number of seconds inside it.
@@ -346,6 +481,7 @@ class PartyStatus extends StatelessWidget {
       'play' => '$name pressed play',
       'pause' => '$name paused',
       'seek' => '$name moved to ${formatTime(state.timeline.positionMs)}',
+      'rate' => '$name set the speed to ${speedLabel(state.timeline.rate)}',
       'load' => '$name chose this',
       _ => null,
     };

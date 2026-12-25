@@ -9,18 +9,27 @@ import 'icons.dart';
 import 'platform.dart';
 import 'theme.dart';
 
-/// The app's sign: a speech bubble that is also a screen.
+/// The app's sign: a speech bubble with a play button and a party hat.
 class Mark extends StatelessWidget {
-  const Mark({this.size = 20, this.color = Palette.butter, super.key});
+  const Mark({this.size = 20, this.color, super.key});
   final double size;
-  final Color color;
+
+  /// Draws it in this one colour, for example printed on a ticket.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-        child: CustomPaint(
-          size: Size.square(size),
-          painter: _MarkPainter(color),
-        ),
+        child: color == null
+            ? Image.asset(
+                'assets/art/logo.png',
+                width: size,
+                height: size,
+                filterQuality: FilterQuality.medium,
+              )
+            : CustomPaint(
+                size: Size.square(size),
+                painter: _MarkPainter(color!),
+              ),
       );
 }
 
@@ -30,16 +39,26 @@ class _MarkPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 24);
-    final bubble = Path()
-      ..addRRect(RRect.fromLTRBR(1.5, 2.6, 22.5, 18.2, const Radius.circular(4.6)))
-      ..addPolygon(const [Offset(6, 17), Offset(6, 22.2), Offset(12.2, 17)], true);
-    final play = Path()
-      ..addPolygon(const [Offset(9.2, 6.6), Offset(9.2, 14.2), Offset(16, 10.4)], true);
-    canvas.drawPath(
-      Path.combine(PathOperation.difference, bubble, play),
-      Paint()..color = color,
+    // The hat reaches above the bubble, so everything is drawn a little lower.
+    canvas
+      ..scale(size.width / 32)
+      ..translate(3, 9);
+    final paint = Paint()..color = color;
+    final bubble = Path.combine(
+      PathOperation.union,
+      Path()
+        ..addRRect(RRect.fromLTRBR(1.2, 1.6, 22.8, 18.8, const Radius.circular(6.4))),
+      Path()
+        ..addPolygon(const [Offset(5.2, 16), Offset(5, 22.6), Offset(13, 18)], true),
     );
+    final play = Path()
+      ..addPolygon(const [Offset(9.6, 6.3), Offset(9.6, 14.1), Offset(16.4, 10.2)], true);
+    final hat = Path()
+      ..addPolygon(const [Offset(16, 0), Offset(20.2, -6.6), Offset(22.6, 2)], true);
+    canvas
+      ..drawPath(Path.combine(PathOperation.difference, bubble, play), paint)
+      ..drawPath(hat, paint)
+      ..drawCircle(const Offset(20.4, -7.2), 1.6, paint);
   }
 
   @override
@@ -677,9 +696,13 @@ Widget _menuRow(MenuAction action, {double iconSize = 16}) => Row(
           color: action.danger ? Palette.bad : Palette.soft,
         ),
         const SizedBox(width: 10),
-        Text(
-          action.label,
-          style: Type.label.copyWith(color: action.danger ? Palette.bad : null),
+        Flexible(
+          child: Text(
+            action.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Type.label.copyWith(color: action.danger ? Palette.bad : null),
+          ),
         ),
       ],
     );

@@ -313,6 +313,47 @@ describe("chat", () => {
     await bob.until("chat.deleted");
   });
 
+  it("shares pictures only with people in the room, and deletes them with the message", async () => {
+    const { ann, others, entry, host } = await party();
+    const guest = others[0]!;
+    const path = `/v1/rooms/${entry.room.id}/media`;
+    const send = (token: string, bytes: Uint8Array) =>
+      SELF.fetch(BASE + path, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: bytes });
+    const gif = new Uint8Array(4_000_000).fill(7);
+    gif.set(new TextEncoder().encode("GIF89a"));
+
+    expect((await send(host.token, new TextEncoder().encode("<script>alert(1)</script>".repeat(4)))).status).toBe(400);
+    const stranger = await person("Eve");
+    expect((await send(stranger.token, gif)).status).toBe(403);
+
+    const saved = (await (await send(host.token, gif)).json()) as { id: string; kind: string };
+    expect(saved.kind).toBe("gif");
+    // Nobody can pass off another person's upload as their own.
+    guest.client.send({ t: "chat.send", text: "", media: { id: saved.id } });
+    expect((await guest.client.until("reject")).code).toBe("invalid");
+    ann.send({ t: "chat.send", text: "", media: { id: saved.id, width: 320, height: 200 } });
+    const { message } = await guest.client.until("chat");
+    expect(message.media).toEqual({ id: saved.id, kind: "gif", width: 320, height: 200 });
+
+    const file = await call(`${path}/${saved.id}`, guest.token);
+    expect(file.headers.get("content-type")).toBe("image/gif");
+    const received = new Uint8Array(await file.arrayBuffer());
+    expect(received.length).toBe(gif.length);
+    expect(received.every((b, i) => b === gif[i])).toBe(true);
+    expect((await call(`${path}/${saved.id}`, stranger.token)).status).toBe(404);
+    expect((await call(`${path}/${saved.id}`)).status).toBe(401);
+
+    ann.send({ t: "chat.delete", messageId: message.id });
+    await guest.client.until("chat.deleted");
+    expect((await call(`${path}/${saved.id}`, guest.token)).status).toBe(404);
+  });
+
+  it("refuses an empty message", async () => {
+    const { ann } = await party(0);
+    ann.send({ t: "chat.send", text: "   " });
+    expect((await ann.until("reject")).code).toBe("invalid");
+  });
+
   it("stops floods", async () => {
     const { ann } = await party(0);
     for (let i = 0; i < 8; i++) ann.send({ t: "chat.send", text: "spam" });

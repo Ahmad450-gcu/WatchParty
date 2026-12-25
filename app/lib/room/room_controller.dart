@@ -110,10 +110,69 @@ class RoomController extends ChangeNotifier {
   bool get missingFile =>
       room?.current?.provider == MediaProvider.file && player == null;
 
-  List<ChatMessage> get visibleChat => [
-        for (final m in room?.chat ?? const <ChatMessage>[])
-          if (!blocked.contains(m.userId)) m,
-      ];
+  List<ChatMessage> get visibleChat {
+    final messages = [
+      for (final m in room?.chat ?? const <ChatMessage>[])
+        if (!blocked.contains(m.userId)) m,
+    ];
+    for (final event in _events) {
+      if (blocked.contains(event.userId)) continue;
+      final after = messages.lastIndexWhere((m) => !m.at.isAfter(event.at));
+      messages.insert(after + 1, event);
+    }
+    return messages;
+  }
+
+  /// Arrivals and departures seen since this person joined.
+  final List<ChatMessage> _events = [];
+
+  /// People who just disappeared. A phone that changes network comes back
+  /// within moments, and nobody needs to read about that.
+  final Map<String, Timer> _away = {};
+  static const _awayFor = Duration(seconds: 6);
+  static const _backWithin = Duration(minutes: 2);
+
+  void _noteComings(RoomSnapshot before, RoomSnapshot now) {
+    for (final member in now.members) {
+      if (member.userId == now.me || before.member(member.userId) != null) continue;
+      final away = _away.remove(member.userId)?..cancel();
+      if (away != null) continue;
+      // A phone that was locked for a minute: take back "left" rather than
+      // filling the chat with comings and goings.
+      final left = _events.lastIndexWhere((e) => e.userId == member.userId);
+      if (left >= 0 &&
+          _events[left].text.endsWith(' left') &&
+          _events[left].at.add(_backWithin).isAfter(_now())) {
+        _events.removeAt(left);
+      } else {
+        _note('${member.name} joined', member.userId);
+      }
+    }
+    for (final member in before.members) {
+      if (member.userId == now.me || now.member(member.userId) != null) continue;
+      _away[member.userId]?.cancel();
+      _away[member.userId] = Timer(_awayFor, () {
+        _away.remove(member.userId);
+        _note('${member.name} left', member.userId);
+        notifyListeners();
+      });
+    }
+  }
+
+  /// The server's clock, so that events fall in the right place among messages.
+  DateTime _now() {
+    final clock = connection.clock;
+    return clock.isReady
+        ? DateTime.fromMillisecondsSinceEpoch(clock.serverNow(monotonicMs()).round())
+        : DateTime.now();
+  }
+
+  void _note(String text, String userId) {
+    if (blocked.contains(userId)) return;
+    _events.add(ChatMessage.event(text, userId: userId, at: _now()));
+    if (_events.length > 50) _events.removeAt(0);
+    if (!chatVisible) _notices.add(text);
+  }
 
   // ---- Messages from the server ----
 
@@ -124,6 +183,7 @@ class RoomController extends ChangeNotifier {
     final current = room;
     if (message['t'] == 'welcome') {
       room = RoomSnapshot.fromWelcome(message);
+      if (current != null) _noteComings(current, room!);
       // Revisions restart from the server's view after a reconnection.
       _engine?.reset();
       _syncPlayer();
@@ -151,6 +211,7 @@ class RoomController extends ChangeNotifier {
           crowned: RoomSnapshot.parseCrowned(message),
         );
         _announceCrown(current, room!);
+        _noteComings(current, room!);
       case 'queue':
         room = current.copyWith(queue: RoomSnapshot.parseItems(message['queue']));
       case 'settings':
@@ -513,6 +574,7 @@ class RoomController extends ChangeNotifier {
     if (shown?.value case final value?) shown!.value = !value;
   }
 
+  double get rate => room?.timeline.rate ?? 1;
   void setRate(double rate) => _onItem('rate', {'rate': rate});
   void skip() => _onItem('skip');
   void resync() => _engine?.forceResync(monotonicMs());
@@ -532,6 +594,63 @@ class RoomController extends ChangeNotifier {
     _saidTyping = double.negativeInfinity;
     connection.send('chat.send', {'text': trimmed, 'replyTo': ?replyTo});
   }
+
+  /// How many pictures and voice messages are on their way.
+  int sendingMedia = 0;
+
+  /// Lowers the film while someone records or listens to a voice message.
+  final quieten = ValueNotifier<bool>(false);
+
+  /// Uploads a file and then sends it. False when that did not work.
+  Future<bool> sendMedia(
+    Uint8List bytes, {
+    String text = '',
+    String? replyTo,
+    int? width,
+    int? height,
+    int? durationMs,
+    List<int>? levels,
+  }) async {
+    final state = room;
+    if (state == null) return false;
+    sendingMedia++;
+    notifyListeners();
+    try {
+      final id = await api.sendMedia(state.roomId, bytes);
+      if (_disposed) return false;
+      connection.send('chat.send', {
+        'text': text.trim(),
+        'replyTo': ?replyTo,
+        'media': {
+          'id': id,
+          'width': ?width,
+          'height': ?height,
+          'durationMs': ?durationMs,
+          'levels': ?levels,
+        },
+      });
+      return true;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _notices.add(switch (e.code) {
+          'offline' => "That wasn't sent. Check your connection and try again.",
+          'too_large' => 'That file is too big to send.',
+          'rate_limited' => 'Too many at once. Wait a moment and try again.',
+          'disabled' => 'Sending files is switched off right now.',
+          _ => "That couldn't be sent.",
+        });
+      }
+      return false;
+    } finally {
+      if (!_disposed) {
+        sendingMedia--;
+        notifyListeners();
+      }
+    }
+  }
+
+  bool _disposed = false;
+  bool get isDisposed => _disposed;
 
   /// Tells the others at most every few seconds.
   void sayTyping() {
@@ -588,7 +707,12 @@ class RoomController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _ticker.cancel();
+    for (final t in _away.values) {
+      t.cancel();
+    }
+    quieten.dispose();
     _answered();
     if (end == null) connection.leave();
     _dropPlayer();

@@ -152,7 +152,12 @@ abstract class _WebPlayer extends PartyPlayer {
 /// YouTube's official embedded player, served from our own address so YouTube
 /// can identify the app. Never covered, and never played out of sight.
 class YoutubePlayer extends _WebPlayer {
-  YoutubePlayer(this.page);
+  YoutubePlayer(this.page) {
+    siteControls.value = false;
+    siteControls.addListener(
+      () => _call('controls', [siteControls.value == true]),
+    );
+  }
 
   final Uri page;
   (String, double)? _wanted;

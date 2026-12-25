@@ -112,13 +112,14 @@ class Harness {
     String cause = 'play',
     String? by,
     double lead = 0,
+    double rate = 1,
     List<String> waitingFor = const [],
   }) {
     timeline = Timeline(
       revision: timeline.revision + 1,
       state: state,
       positionMs: position,
-      rate: 1,
+      rate: rate,
       atServerMs: serverNow + lead,
       waitingFor: waitingFor,
       by: by,
@@ -239,6 +240,20 @@ void main() {
         ..set(TimelineState.paused, paused, cause: 'pause')
         ..run(3000);
       expect(h.player.seeks, before);
+    });
+
+    test('stay together at another speed, in steps they can play', () {
+      for (final rate in [0.75, 1.25, 1.75]) {
+        final h = Harness(FakePlayer(startDelay: 900), SyncTuning.web)
+          ..set(TimelineState.playing, 0, rate: rate);
+        for (var i = 0; i < 400; i++) {
+          h.run(100);
+          final steps = h.player.rate / 0.05;
+          expect(steps, closeTo(steps.roundToDouble(), 0.001));
+        }
+        expect(h.player.rate, closeTo(rate, 0.001));
+        expect(h.trueDrift.abs(), lessThan(250));
+      }
     });
 
     test('close a gap in steps of speed they can play, then play normally', () {
@@ -501,6 +516,38 @@ void main() {
       h.player.playing = false;
       h.run(800);
       expect(h.intents.single.kind, IntentKind.pause);
+    });
+
+    test('do not mistake a seek that lands late for the viewer', () {
+      final h = Harness(FakePlayer(), SyncTuning.web)
+        ..set(TimelineState.paused, 269000, cause: 'pause')
+        ..run(6000);
+      // The page was away for a while and only now carries out the seek.
+      h.player.position = 0;
+      h.run(250);
+      h.intents.clear();
+      h.run(6000);
+      h.player.position = 269000;
+      h.run(250);
+      expect(h.intents, isEmpty);
+    });
+
+    test('keep a paused room paused when the player is made again', () {
+      final h = Harness(FakePlayer(), SyncTuning.web)
+        ..set(TimelineState.playing, 0)
+        ..run(9000)
+        ..set(TimelineState.paused, 9000, cause: 'pause')
+        ..run(6000);
+      h.player.loaded = false;
+      h.run(3000);
+      h.player
+        ..loaded = true
+        ..playing = false;
+      h.run(250);
+      h.player.playing = true;
+      h.run(3000);
+      expect(h.intents, isEmpty);
+      expect(h.player.playing, isFalse);
     });
 
     test('recognise scrubbing', () {

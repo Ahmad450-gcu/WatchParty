@@ -281,6 +281,13 @@ class SyncEngine {
     final previousAt = _snapshotAt;
     _snapshot = next;
     _snapshotAt = nowMs;
+    if (previous != null && !previous.loaded && next.loaded) {
+      // Made again, for example to show its own controls: whatever it does
+      // first is not the viewer's choice, so it is told again what to do.
+      _wantPlaying = null;
+      _steady = null;
+      _lastCommandAt = nowMs;
+    }
     if (previous == null || next.positionMs - previous.positionMs > _frozenMs) {
       _lastAdvanceAt = nowMs;
     }
@@ -314,7 +321,10 @@ class SyncEngine {
 
     final expected = previous.positionMs +
         (previous.playing ? (nowMs - previousAt) * _rate : 0);
-    final jumped = !previous.buffering && (next.positionMs - expected).abs() > 2500;
+    // Landing where the room already is, is our own seek arriving late.
+    final jumped = !previous.buffering &&
+        (next.positionMs - expected).abs() > 2500 &&
+        (next.positionMs - _target(nowMs)).abs() > 2500;
     if (settled && jumped) {
       _lastCommandAt = nowMs;
       onIntent(PlayerIntent(IntentKind.seek, next.positionMs));
@@ -502,7 +512,11 @@ class SyncEngine {
     // Whole percents, so a shrinking gap does not cause a stream of commands.
     final stepped = (nudge * 100).roundToDouble() / 100;
     final floor = needed && stepped == 0 ? (driftMs > 0 ? -0.01 : 0.01) : stepped;
-    _setRate(_timeline.rate * (1 + floor), nowMs);
+    final wanted = _timeline.rate * (1 + floor);
+    // At other speeds than normal, still only ask for steps the player has.
+    final step = tuning.rateStep > 0.01 ? tuning.rateStep : 0.001;
+    final steps = (wanted / step).round();
+    _setRate((steps * step * 1000).roundToDouble() / 1000, nowMs);
     final close = tuning.smooth ? _aloneMs : tuning.reloads ? 1000 : 500;
     health = size <= close ? SyncHealth.synced : _busy(nowMs);
   }

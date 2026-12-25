@@ -107,15 +107,23 @@ class Stage extends StatelessWidget {
     final asks = player.needsAttention.value;
     final note = asks ??
         (open
-            ? "${item.service?.label ?? item.site}'s own controls are on. "
-                'Choose subtitles or audio, then press Done.'
+            ? item.provider == MediaProvider.youtube
+                ? 'Use the gear on the video for quality or subtitles. '
+                    'Done brings back automatic quality.'
+                : "${item.service?.label ?? item.site}'s own controls are on. "
+                    'Choose subtitles or audio, then press Done.'
             : null);
     return ColoredBox(
       color: Colors.black,
       child: Column(
         children: [
           if (note != null)
-            Semantics(
+            _Note(
+              key: ValueKey(note),
+              // YouTube keeps a chosen quality only while its own controls are
+              // on, so they can stay without this taking room from the film.
+              brief: asks == null && item.provider == MediaProvider.youtube,
+              child: Semantics(
               liveRegion: true,
               child: Container(
                 width: double.infinity,
@@ -148,6 +156,7 @@ class Stage extends StatelessWidget {
                       ),
                   ],
                 ),
+              ),
               ),
             ),
           Expanded(child: _picture(context, player, state)),
@@ -392,4 +401,36 @@ class _PictureClicksState extends State<PictureClicks> {
             : _click,
         child: widget.child,
       );
+}
+
+/// A line above the film. A brief one leaves by itself.
+class _Note extends StatefulWidget {
+  const _Note({required this.brief, required this.child, super.key});
+  final bool brief;
+  final Widget child;
+
+  @override
+  State<_Note> createState() => _NoteState();
+}
+
+class _NoteState extends State<_Note> {
+  Timer? _timer;
+  bool _gone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.brief) {
+      _timer = Timer(const Duration(seconds: 12), () => setState(() => _gone = true));
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _gone ? const SizedBox() : widget.child;
 }
