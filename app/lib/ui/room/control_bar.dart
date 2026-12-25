@@ -37,14 +37,22 @@ class ControlBar extends StatelessWidget {
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) => _bar(context, box.maxWidth),
+      );
+
+  Widget _bar(BuildContext context, double width) {
     final state = room.room!;
     if (state.current == null) return const SizedBox();
     final can = state.canControl;
     final wide = isWide(context);
-    final hasStatus = controlsHoldStatus(context);
-    // A phone on its side: one row, so the film keeps the height.
-    final flat = !wide && hasStatus && MediaQuery.sizeOf(context).height < 480;
+    // A phone on its side: one row, so the film keeps the height. With the chat
+    // open beside it there is no room for that.
+    final sideways = !wide &&
+        controlsHoldStatus(context) &&
+        MediaQuery.sizeOf(context).height < 480;
+    final flat = sideways && width >= 600;
+    final hasStatus = controlsHoldStatus(context) && (flat || !sideways);
     // YouTube's own controls come with its own bar, and one is enough.
     final bar = !(state.current!.provider == MediaProvider.youtube &&
         room.player?.siteControls.value == true);

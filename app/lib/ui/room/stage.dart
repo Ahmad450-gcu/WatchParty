@@ -108,8 +108,10 @@ class Stage extends StatelessWidget {
     final note = asks ??
         (open
             ? item.provider == MediaProvider.youtube
-                ? 'Use the gear on the video for quality or subtitles. '
-                    'Done brings back automatic quality.'
+                ? isWide(context)
+                    ? 'Use the gear on the video for quality or subtitles. '
+                        'Done brings back automatic quality.'
+                    : 'Gear: quality and subtitles'
                 : "${item.service?.label ?? item.site}'s own controls are on. "
                     'Choose subtitles or audio, then press Done.'
             : null);
