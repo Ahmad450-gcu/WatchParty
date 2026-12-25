@@ -1,13 +1,29 @@
+<img src="docs/logo.png" width="112" alt="WatchParty logo">
+
 # WatchParty
 
 Watch together with friends through a private link: synced video, chat, voice and camera. Windows and Android first, iPhone next.
 
 ![A room watching a video together](docs/screenshots/5-watching.png)
 
-**Status:** in development. It runs on Windows 10 and 11, and on Android 8 or newer.
+## Download
+
+Get the newest version from [Releases](https://github.com/Ahmad450-gcu/WatchParty/releases/latest).
+
+| Your device | File | If a warning appears |
+|---|---|---|
+| Windows 10 or 11 | `WatchParty-…-windows-setup.exe` | Click **More info**, then **Run anyway** |
+| Android 8 or newer | `WatchParty-…-android.apk` | Allow installing from your browser or file app |
+| Older Android phones | `WatchParty-…-android-older-phones.apk` | Use this if the first file says it can't be installed |
+
+The warnings appear because the app is not from a store and has no paid certificate. Only install files from the page above.
+
+## What it does
 
 - YouTube, videos from other websites, direct links and your own files, kept in step
-- Chat, reactions, voice and camera
+- Chat with photos, GIFs, voice messages and reactions
+- Voice and camera calls while you watch
+- One playback speed for everyone, and subtitles and quality where the site offers them
 - Private rooms: only people with the link or code can join, and the host chooses who controls playback
 - Netflix on Windows, where each person signs in to their own account. Netflix does not allow it on phones
 
