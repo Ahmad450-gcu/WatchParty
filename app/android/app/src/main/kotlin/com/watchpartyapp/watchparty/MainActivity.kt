@@ -1,6 +1,8 @@
 package com.watchpartyapp.watchparty
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -24,6 +26,8 @@ class MainActivity : FlutterActivity() {
                 if (call.method == "take") {
                     result.success(pending)
                     pending = null
+                } else if (call.method == "open") {
+                    result.success(browse(call.arguments as? String))
                 } else {
                     result.notImplemented()
                 }
@@ -44,6 +48,18 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         sharedText(intent)?.let { channel?.invokeMethod("shared", it) }
+    }
+
+    /** Opens a web page in the person's own browser. */
+    private fun browse(address: String?): Boolean {
+        val page = address?.let(Uri::parse)
+        if (page?.scheme != "https") return false
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, page))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
     }
 
     private fun sharedText(intent: Intent?): String? {

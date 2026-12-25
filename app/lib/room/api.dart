@@ -81,9 +81,11 @@ class Api {
     if (bytes != null) request.bodyBytes = bytes;
     final http.Response response;
     try {
-      response = await http.Response.fromStream(
-        await _client.send(request).timeout(patience),
-      );
+      // The whole answer, because a weak connection can also stop half way.
+      response = await _client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(patience);
     } on Exception {
       throw const ApiException('offline');
     }
@@ -215,9 +217,16 @@ class Api {
         'messageId': ?messageId,
       });
 
-  /// Features the operators can switch off remotely. Missing means on.
-  Future<Map<String, bool>> flags() async =>
-      ((await _send('GET', '/v1/config'))['flags'] as Map).cast<String, bool>();
+  /// Features the operators can switch off remotely, where missing means on,
+  /// and the newest version of the app with the place to get it.
+  Future<({Map<String, bool> flags, String? version, String? download})> config() async {
+    final json = await _send('GET', '/v1/config');
+    return (
+      flags: (json['flags'] as Map).cast<String, bool>(),
+      version: json['version'] as String?,
+      download: json['download'] as String?,
+    );
+  }
 
   Future<Set<String>> blocked() async {
     final json = await _send('GET', '/v1/blocks');

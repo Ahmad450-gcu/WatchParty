@@ -9,7 +9,14 @@ import 'legal_text.dart';
 import 'licences_screen.dart';
 import 'picture_editor.dart';
 import 'room/chat_background.dart';
+import 'platform.dart';
 import 'theme.dart';
+
+Future<void> getUpdate(BuildContext context, AppModel model) async {
+  final address = model.update?.address;
+  if (address == null || await openInBrowser(address) || !context.mounted) return;
+  showNotice(context, "Couldn't open your browser. Go to $address");
+}
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({required this.model, super.key});
@@ -61,8 +68,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final sure = await confirm(
       context,
       title: 'Sign out everywhere?',
-      detail: 'You will need to sign in to Netflix and the others again to '
-          'watch on this device.',
+      detail: 'You will need to sign in to each site again to watch on this '
+          'device.',
       yes: 'Sign out of all',
     );
     if (!sure || !mounted) return;
@@ -205,7 +212,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _Group('Streaming services and websites', [
           _Setting(
             title: 'Signed-in sites',
-            detail: 'Clears Netflix and every other sign-in from this device.',
+            detail: 'Clears the sign-ins for every site from this device.',
             control: OutlinedButton(
               onPressed: _signOutOfServices,
               child: const Text('Sign out of all'),
@@ -213,6 +220,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ]),
         _Group('About', [
+          _Setting(
+            title: 'Version $appVersion',
+            detail: widget.model.update == null
+                ? 'You have the newest version.'
+                : 'Version ${widget.model.update!.version} is ready to download.',
+            control: widget.model.update == null
+                ? const SizedBox()
+                : FilledButton(
+                    onPressed: () => getUpdate(context, widget.model),
+                    child: const Text('Download'),
+                  ),
+          ),
           _Setting(
             title: 'Terms, privacy and rules',
             detail: 'What we store, and what we ask of everyone.',

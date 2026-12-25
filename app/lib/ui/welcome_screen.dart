@@ -126,7 +126,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         ),
         const SizedBox(height: 14),
         Text(
-          'Netflix, YouTube or your own films, in step with your friends, '
+          // Netflix does not play in other apps on phones.
+          '${isDesktop ? 'Netflix, YouTube' : 'YouTube, websites'} or your own films, in step with your friends, '
           'with everyone talking over the good parts.',
           style: Type.body.copyWith(
             fontSize: big ? 17 : 15.5,
