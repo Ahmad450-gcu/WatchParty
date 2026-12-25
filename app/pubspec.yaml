@@ -1,0 +1,71 @@
+name: watchparty
+description: "Watch films and videos together, in step, and talk while you do."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.2
+
+dependencies:
+  app_links: ^7.2.2
+  crypto: ^3.0.8
+  file_picker: ^13.6.3
+  flutter:
+    sdk: flutter
+  flutter_inappwebview: ^6.1.5
+  flutter_inappwebview_windows: ^0.6.0
+  flutter_secure_storage: ^11.2.0
+  http: ^1.7.0
+  image: ^4.14.0
+  livekit_client: ^2.16.0
+  media_kit: ^1.2.6
+  media_kit_libs_video: ^1.0.7
+  media_kit_video: ^2.0.1
+  path_provider: ^2.1.7
+  screen_retriever: ^0.2.2
+  share_plus: ^13.3.1
+  web_socket_channel: ^3.0.3
+  window_manager: 0.5.2
+
+# Published versions 1.1.3 and 0.6.0 with small changes, each marked
+# "WatchParty change" in the code.
+dependency_overrides:
+  flutter_inappwebview_android:
+    path: third_party/flutter_inappwebview_android
+  flutter_inappwebview_windows:
+    path: third_party/flutter_inappwebview_windows
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  integration_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/licenses/
+    - assets/art/
+  fonts:
+    # Cut from Mona Sans (SIL Open Font License) and renamed, as it asks.
+    - family: WatchParty Sans
+      fonts:
+        - asset: assets/fonts/Sans-400.ttf
+        - asset: assets/fonts/Sans-500.ttf
+          weight: 500
+        - asset: assets/fonts/Sans-600.ttf
+          weight: 600
+        - asset: assets/fonts/Sans-700.ttf
+          weight: 700
+    - family: WatchParty Display
+      fonts:
+        - asset: assets/fonts/Display-800.ttf
+          weight: 800
+    # Phosphor, MIT.
+    - family: Phosphor
+      fonts:
+        - asset: assets/fonts/Phosphor.ttf
+    - family: PhosphorFill
+      fonts:
+        - asset: assets/fonts/Phosphor-Fill.ttf
