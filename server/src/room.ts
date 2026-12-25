@@ -2,10 +2,12 @@ import { mask, tidy } from "./chat-filter";
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 import { removeFromCall } from "./livekit";
+import * as media from "./media";
 import {
   CHAT_HISTORY,
   MAX_MEMBERS,
   clientMessage,
+  type ChatMedia,
   type ChatMessage,
   type ClientMessage,
   type Invite,
@@ -57,6 +59,10 @@ export class Room extends DurableObject<Env> {
         message_id TEXT NOT NULL, user_id TEXT NOT NULL, emoji TEXT NOT NULL,
         PRIMARY KEY (message_id, user_id, emoji));
     `);
+    media.createMediaTables(ctx.storage.sql);
+    // Rooms made before pictures and voice messages lack the column for them.
+    const columns = ctx.storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('chat')").toArray();
+    if (!columns.some((c) => c.name === "media")) ctx.storage.sql.exec("ALTER TABLE chat ADD COLUMN media TEXT");
     const row = ctx.storage.sql.exec<{ json: string }>("SELECT json FROM room").toArray()[0];
     if (row) {
       this.stored = JSON.parse(row.json) as Stored;
@@ -116,9 +122,27 @@ export class Room extends DurableObject<Env> {
   async evidence(userId: string, messageId: string | null): Promise<{ allowed: boolean; text: string | null }> {
     if (!this.stored?.state.known.includes(userId)) return { allowed: false, text: null };
     const row = messageId
-      ? this.ctx.storage.sql.exec<{ text: string }>("SELECT text FROM chat WHERE id = ?", messageId).toArray()[0]
+      ? this.ctx.storage.sql
+          .exec<{ text: string; media: string | null }>("SELECT text, media FROM chat WHERE id = ?", messageId)
+          .toArray()[0]
       : undefined;
-    return { allowed: true, text: row?.text ?? null };
+    if (!row) return { allowed: true, text: null };
+    const attached = row.media ? (JSON.parse(row.media) as ChatMedia) : null;
+    return { allowed: true, text: attached ? `[${attached.kind} ${attached.id}] ${row.text}`.trim() : row.text };
+  }
+
+  /** Keeps a file for a message that is about to be sent. Null when it cannot be used. */
+  async addMedia(userId: string, bytes: Uint8Array): Promise<{ id: string; kind: media.MediaKind } | null> {
+    if (!this.stored || !this.members().some((m) => m.userId === userId)) return null;
+    const id = randomId();
+    const kind = this.ctx.storage.transactionSync(() => media.storeMedia(this.ctx.storage.sql, id, userId, bytes));
+    return kind && { id, kind };
+  }
+
+  /** Only for people who have been let into this room. */
+  async getMedia(userId: string, id: string): Promise<{ type: string; bytes: Uint8Array } | null> {
+    if (!this.stored?.state.known.includes(userId) || this.stored.state.removed.includes(userId)) return null;
+    return media.readMedia(this.ctx.storage.sql, id);
   }
 
   /** Removes a suspended person at once, keeping their messages as evidence. */
@@ -153,6 +177,7 @@ export class Room extends DurableObject<Env> {
       userId,
     );
     this.ctx.storage.sql.exec("DELETE FROM chat WHERE user_id = ?", userId);
+    media.deleteMediaOf(this.ctx.storage.sql, userId);
     this.disconnect(userId, REMOVED, { t: "removed" });
     this.stored.state.known = this.stored.state.known.filter((u) => u !== userId);
     await this.save();
@@ -396,7 +421,8 @@ export class Room extends DurableObject<Env> {
         break;
       case "chat.send": {
         const text = mask(tidy(message.text), await this.blockedTerms());
-        if (!text) {
+        const kind = message.media ? media.mediaKind(this.ctx.storage.sql, message.media.id, me.userId) : null;
+        if (message.media ? !kind : !text) {
           result = { ok: false, code: "invalid" };
           break;
         }
@@ -408,27 +434,30 @@ export class Room extends DurableObject<Env> {
           at: now,
           reactions: {},
           ...(message.replyTo ? { replyTo: message.replyTo } : {}),
+          ...(message.media && kind ? { media: { ...message.media, kind } } : {}),
         };
         this.ctx.storage.sql.exec(
-          "INSERT INTO chat (id, user_id, name, text, reply_to, at) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO chat (id, user_id, name, text, reply_to, at, media) VALUES (?, ?, ?, ?, ?, ?, ?)",
           chat.id,
           chat.userId,
           chat.name,
           chat.text,
           chat.replyTo ?? null,
           chat.at,
+          chat.media ? JSON.stringify(chat.media) : null,
         );
         after = () => this.broadcast({ t: "chat", message: chat });
         break;
       }
       case "chat.delete": {
         const row = this.ctx.storage.sql
-          .exec<{ user_id: string }>("SELECT user_id FROM chat WHERE id = ?", message.messageId)
+          .exec<{ user_id: string; media: string | null }>("SELECT user_id, media FROM chat WHERE id = ?", message.messageId)
           .toArray()[0];
         if (!row) result = { ok: false, code: "not_found" };
         else if (row.user_id !== me.userId && state.hostId !== me.userId) result = { ok: false, code: "not_allowed" };
         else {
           this.ctx.storage.sql.exec("DELETE FROM chat WHERE id = ?", message.messageId);
+          if (row.media) media.deleteMedia(this.ctx.storage.sql, (JSON.parse(row.media) as ChatMedia).id);
           this.ctx.storage.sql.exec("DELETE FROM reactions WHERE message_id = ?", message.messageId);
           after = () => this.broadcast({ t: "chat.deleted", messageId: message.messageId });
         }
@@ -560,8 +589,16 @@ export class Room extends DurableObject<Env> {
   private welcome(userId: string): ServerMessage {
     const { state, invite } = this.stored!;
     const rows = this.ctx.storage.sql
-      .exec<{ id: string; user_id: string; name: string; text: string; reply_to: string | null; at: number }>(
-        "SELECT id, user_id, name, text, reply_to, at FROM chat ORDER BY seq DESC LIMIT ?",
+      .exec<{
+        id: string;
+        user_id: string;
+        name: string;
+        text: string;
+        reply_to: string | null;
+        at: number;
+        media: string | null;
+      }>(
+        "SELECT id, user_id, name, text, reply_to, at, media FROM chat ORDER BY seq DESC LIMIT ?",
         CHAT_HISTORY,
       )
       .toArray()
@@ -586,6 +623,7 @@ export class Room extends DurableObject<Env> {
         at: r.at,
         reactions: reactions.get(r.id) ?? {},
         ...(r.reply_to ? { replyTo: r.reply_to } : {}),
+        ...(r.media ? { media: JSON.parse(r.media) as ChatMedia } : {}),
       })),
       invite,
       s: Date.now(),
@@ -648,6 +686,6 @@ export class Room extends DurableObject<Env> {
       this.env.DB.prepare("DELETE FROM memberships WHERE room_id = ?").bind(id),
     ]);
     await this.ctx.storage.deleteAlarm();
-    this.ctx.storage.sql.exec("DELETE FROM room; DELETE FROM chat; DELETE FROM reactions;");
+    this.ctx.storage.sql.exec("DELETE FROM room; DELETE FROM chat; DELETE FROM reactions; DELETE FROM media; DELETE FROM media_parts;");
   }
 }

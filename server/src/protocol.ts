@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { MediaKind } from "./media";
 
 export const MAX_MEMBERS = 8;
 export const MAX_QUEUE = 100;
@@ -86,6 +87,16 @@ export type Item = ItemInput & { id: string; addedBy: string };
 const id = z.string().min(1).max(64);
 const positionMs = z.number().finite().min(0).max(86_400_000);
 
+/** Something uploaded to the room beforehand. What kind it is comes from the upload. */
+const chatMedia = z.object({
+  id,
+  width: z.number().int().min(1).max(10_000).optional(),
+  height: z.number().int().min(1).max(10_000).optional(),
+  durationMs: z.number().int().min(1).max(600_000).optional(),
+  /** Loudness over time, from 0 to 9, to draw a voice message. */
+  levels: z.array(z.number().int().min(0).max(9)).max(48).optional(),
+});
+
 export const clientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("clock"), c: z.number() }),
   z.object({ t: z.literal("play"), id, itemId: id }),
@@ -110,8 +121,10 @@ export const clientMessage = z.discriminatedUnion("t", [
   z.object({
     t: z.literal("chat.send"),
     id,
-    text: z.string().trim().min(1).max(MAX_CHAT_LENGTH),
+    /** May be empty when something is attached. */
+    text: z.string().trim().max(MAX_CHAT_LENGTH),
     replyTo: id.optional(),
+    media: chatMedia.optional(),
   }),
   z.object({ t: z.literal("chat.delete"), id, messageId: id }),
   z.object({ t: z.literal("chat.react"), id, messageId: id, emoji: z.string().min(1).max(16) }),
@@ -164,12 +177,15 @@ export interface Member {
   reason?: string;
 }
 
+export type ChatMedia = z.infer<typeof chatMedia> & { kind: MediaKind };
+
 export interface ChatMessage {
   id: string;
   userId: string;
   name: string;
   text: string;
   replyTo?: string;
+  media?: ChatMedia;
   at: number;
   reactions: Record<string, string[]>;
 }
