@@ -45,6 +45,9 @@ class ControlBar extends StatelessWidget {
     final hasStatus = controlsHoldStatus(context);
     // A phone on its side: one row, so the film keeps the height.
     final flat = !wide && hasStatus && MediaQuery.sizeOf(context).height < 480;
+    // YouTube's own controls come with its own bar, and one is enough.
+    final bar = !(state.current!.provider == MediaProvider.youtube &&
+        room.player?.siteControls.value == true);
 
     // Tips open over the seek bar, never over the film, which would hide them.
     return TooltipTheme(
@@ -57,7 +60,7 @@ class ControlBar extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!flat) ...[
+            if (!flat && bar) ...[
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: wide ? 0 : 8),
                 child: SeekBar(room: room, enabled: can),
@@ -87,7 +90,7 @@ class ControlBar extends StatelessWidget {
                   ),
                 SizedBox(width: wide ? 10 : 2),
                 Expanded(
-                  child: flat
+                  child: flat && bar
                       ? Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           child: SeekBar(room: room, enabled: can),

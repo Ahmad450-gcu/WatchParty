@@ -557,8 +557,11 @@ void main() {
     await tester.tap(find.byTooltip('Quality and subtitles'));
     await tester.pump();
     expect(player.interactive, isTrue);
-    expect(find.textContaining('then press Done'), findsOneWidget);
-    await tester.tap(find.text('Done'));
+    expect(find.textContaining('Use the gear'), findsOneWidget);
+    expect(find.byType(SeekBar), findsNothing);
+    await tester.pump(const Duration(seconds: 13));
+    expect(find.textContaining('Use the gear'), findsNothing);
+    await tester.tap(find.byTooltip('Done'));
     await tester.pump();
     expect(player.interactive, isFalse);
 
