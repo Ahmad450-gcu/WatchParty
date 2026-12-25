@@ -557,7 +557,7 @@ void main() {
     await tester.tap(find.byTooltip('Quality and subtitles'));
     await tester.pump();
     expect(player.interactive, isTrue);
-    expect(find.textContaining('own controls are on'), findsOneWidget);
+    expect(find.textContaining('then press Done'), findsOneWidget);
     await tester.tap(find.text('Done'));
     await tester.pump();
     expect(player.interactive, isFalse);

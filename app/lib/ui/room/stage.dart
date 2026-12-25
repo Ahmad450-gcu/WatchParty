@@ -107,8 +107,10 @@ class Stage extends StatelessWidget {
     final asks = player.needsAttention.value;
     final note = asks ??
         (open
-            ? "${item.service?.label ?? item.site}'s own controls are on. "
-                'Choose subtitles or audio, then press Done.'
+            ? item.provider == MediaProvider.youtube
+                ? 'Press the gear on the video for quality or subtitles, then press Done.'
+                : "${item.service?.label ?? item.site}'s own controls are on. "
+                    'Choose subtitles or audio, then press Done.'
             : null);
     return ColoredBox(
       color: Colors.black,

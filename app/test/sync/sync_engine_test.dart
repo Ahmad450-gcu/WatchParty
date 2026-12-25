@@ -532,6 +532,24 @@ void main() {
       expect(h.intents, isEmpty);
     });
 
+    test('keep a paused room paused when the player is made again', () {
+      final h = Harness(FakePlayer(), SyncTuning.web)
+        ..set(TimelineState.playing, 0)
+        ..run(9000)
+        ..set(TimelineState.paused, 9000, cause: 'pause')
+        ..run(6000);
+      h.player.loaded = false;
+      h.run(3000);
+      h.player
+        ..loaded = true
+        ..playing = false;
+      h.run(250);
+      h.player.playing = true;
+      h.run(3000);
+      expect(h.intents, isEmpty);
+      expect(h.player.playing, isFalse);
+    });
+
     test('recognise scrubbing', () {
       final h = Harness(FakePlayer(), SyncTuning.web)
         ..set(TimelineState.playing, 0)

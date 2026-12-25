@@ -281,6 +281,13 @@ class SyncEngine {
     final previousAt = _snapshotAt;
     _snapshot = next;
     _snapshotAt = nowMs;
+    if (previous != null && !previous.loaded && next.loaded) {
+      // Made again, for example to show its own controls: whatever it does
+      // first is not the viewer's choice, so it is told again what to do.
+      _wantPlaying = null;
+      _steady = null;
+      _lastCommandAt = nowMs;
+    }
     if (previous == null || next.positionMs - previous.positionMs > _frozenMs) {
       _lastAdvanceAt = nowMs;
     }
