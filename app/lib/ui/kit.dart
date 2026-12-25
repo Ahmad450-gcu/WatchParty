@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +9,7 @@ import 'icons.dart';
 import 'platform.dart';
 import 'theme.dart';
 
-/// The app's sign: a speech bubble that is also a screen.
+/// The app's sign: a speech bubble with a play button and a party hat.
 class Mark extends StatelessWidget {
   const Mark({this.size = 20, this.color, super.key});
   final double size;
@@ -20,88 +19,46 @@ class Mark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-        child: CustomPaint(
-          size: Size.square(size),
-          painter: _MarkPainter(color),
-        ),
+        child: color == null
+            ? Image.asset(
+                'assets/art/logo.png',
+                width: size,
+                height: size,
+                filterQuality: FilterQuality.medium,
+              )
+            : CustomPaint(
+                size: Size.square(size),
+                painter: _MarkPainter(color!),
+              ),
       );
 }
 
-/// A speech bubble swirled like a beach ball, around a play button.
 class _MarkPainter extends CustomPainter {
   const _MarkPainter(this.color);
-  final Color? color;
-
-  static const _swirl = [
-    Color(0xFFFF4F6D),
-    Color(0xFFFF8A3C),
-    Color(0xFFFFC93C),
-    Color(0xFF2FD08C),
-    Color(0xFF2FB4FF),
-    Color(0xFF7A5CFF),
-    Color(0xFFFF6FC0),
-  ];
-  static const _middle = Offset(12, 10.2);
-
-  static Offset _edge(int slice, double out) =>
-      _middle +
-      Offset.fromDirection(
-        2 * pi * slice / _swirl.length - pi / 2 + out / 30 * 1.43,
-        out,
-      );
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 24);
+    // The hat reaches above the bubble, so everything is drawn a little lower.
+    canvas
+      ..scale(size.width / 32)
+      ..translate(3, 9);
+    final paint = Paint()..color = color;
     final bubble = Path.combine(
       PathOperation.union,
       Path()
         ..addRRect(RRect.fromLTRBR(1.2, 1.6, 22.8, 18.8, const Radius.circular(6.4))),
       Path()
-        ..addPolygon(const [Offset(5.2, 16), Offset(5, 23), Offset(13, 18)], true),
+        ..addPolygon(const [Offset(5.2, 16), Offset(5, 22.6), Offset(13, 18)], true),
     );
-    if (color case final color?) {
-      final play = Path()
-        ..addPolygon(const [Offset(9.6, 6.3), Offset(9.6, 14.1), Offset(16.4, 10.2)], true);
-      canvas.drawPath(
-        Path.combine(PathOperation.difference, bubble, play),
-        Paint()..color = color,
-      );
-      return;
-    }
-    canvas
-      ..save()
-      ..clipPath(bubble);
-    for (var i = 0; i < _swirl.length; i++) {
-      canvas.drawPath(
-        Path()
-          ..addPolygon([
-            for (var out = 0.0; out <= 20; out++) _edge(i, out),
-            // Reaches a little under the next colour, so no gap shows.
-            for (var out = 20.0; out >= 0; out--) _edge(i + 1, out) + Offset.fromDirection(2 * pi * (i + 1) / _swirl.length, 0.08),
-          ], true),
-        Paint()..color = _swirl[i],
-      );
-    }
-    canvas
-      ..restore()
-      ..drawCircle(_middle, 5.5, Paint()..color = Colors.white);
     final play = Path()
-      ..addPolygon([
-        _middle + const Offset(-1.55, -2.35),
-        _middle + const Offset(-1.55, 2.35),
-        _middle + const Offset(2.55, 0),
-      ], true);
+      ..addPolygon(const [Offset(9.6, 6.3), Offset(9.6, 14.1), Offset(16.4, 10.2)], true);
+    final hat = Path()
+      ..addPolygon(const [Offset(16, 0), Offset(20.2, -6.6), Offset(22.6, 2)], true);
     canvas
-      ..drawPath(play, Paint()..color = const Color(0xFF3A0A2A))
-      ..drawPath(
-        play,
-        Paint()
-          ..color = const Color(0xFF3A0A2A)
-          ..style = PaintingStyle.stroke
-          ..strokeJoin = StrokeJoin.round
-          ..strokeWidth = 1.1,
-      );
+      ..drawPath(Path.combine(PathOperation.difference, bubble, play), paint)
+      ..drawPath(hat, paint)
+      ..drawCircle(const Offset(20.4, -7.2), 1.6, paint);
   }
 
   @override
