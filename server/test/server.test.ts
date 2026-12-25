@@ -362,7 +362,9 @@ describe("chat", () => {
 
   it("stops floods", async () => {
     const { ann } = await party(0);
-    for (let i = 0; i < 8; i++) ann.send({ t: "chat.send", text: "spam" });
+    for (let i = 0; i < 8; i++) ann.send({ t: "chat.send", text: `spam ${i}` });
+    // Sent together, they still arrive in the order they were written.
+    for (let i = 0; i < 4; i++) expect((await ann.until("chat")).message.text).toBe(`spam ${i}`);
     expect(await ann.until("reject")).toMatchObject({ code: "rate_limited" });
   });
 });

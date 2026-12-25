@@ -152,21 +152,25 @@ export class Room extends DurableObject<Env> {
     await removeFromCall(this.env, this.stored.state.id, userId);
   }
 
-  private terms: { words: Set<string>; until: number } | null = null;
+  private terms: { words: Promise<Set<string>>; until: number } | null = null;
 
-  private async blockedTerms(): Promise<Set<string>> {
+  /** Messages that arrive together share one lookup, so they stay in order. */
+  private blockedTerms(): Promise<Set<string>> {
     if (!this.terms || this.terms.until < Date.now()) {
-      let words = this.terms?.words ?? new Set<string>();
-      try {
-        const { results } = await this.env.DB.prepare("SELECT term FROM blocked_terms").all<{ term: string }>();
-        words = new Set(results.map((r) => r.term));
-      } catch {
-        // Chat keeps working with the last known list.
-        console.error("blocked_terms_unavailable");
-      }
-      this.terms = { words, until: Date.now() + 5 * 60_000 };
+      this.terms = { words: this.lookUpTerms(this.terms?.words), until: Date.now() + 5 * 60_000 };
     }
     return this.terms.words;
+  }
+
+  private async lookUpTerms(known?: Promise<Set<string>>): Promise<Set<string>> {
+    try {
+      const { results } = await this.env.DB.prepare("SELECT term FROM blocked_terms").all<{ term: string }>();
+      return new Set(results.map((r) => r.term));
+    } catch {
+      // Chat keeps working with the last known list.
+      console.error("blocked_terms_unavailable");
+      return (await known) ?? new Set();
+    }
   }
 
   async eraseUser(userId: string): Promise<void> {
