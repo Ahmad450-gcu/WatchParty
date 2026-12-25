@@ -1,0 +1,22 @@
+{
+  "name": "watchparty-server",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "vitest run",
+    "dev": "wrangler dev",
+    "typecheck": "tsc",
+    "types": "wrangler types"
+  },
+  "type": "module",
+  "dependencies": {
+    "jose": "^6.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0"
+  },
+  "private": "true"
+}
