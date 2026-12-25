@@ -40,7 +40,7 @@ function(watch, expected) {
     return found;
   }
 
-  var playButtons = '.jw-display-icon-display,.vjs-big-play-button,.plyr__control--overlaid,' +
+  var playButtons = '.jw-icon-display,.vjs-big-play-button,.plyr__control--overlaid,' +
     '.ytp-large-play-button,.mejs__overlay-play,.fp-play';
 
   function areaOf(v) {
