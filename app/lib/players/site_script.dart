@@ -176,7 +176,8 @@ function(watch, expected) {
 
   function report() {
     var found = find(), v = found.video;
-    if (watch && !v && found.waiting && Date.now() - nudged > 2500) {
+    // A player that is no longer paused is loading: pressing again would stop it.
+    if (watch && !v && found.waiting && found.waiting.paused && Date.now() - nudged > 2500) {
       // Nothing is loaded until somebody presses play.
       nudged = Date.now();
       // Some players only listen to their own large play button.
