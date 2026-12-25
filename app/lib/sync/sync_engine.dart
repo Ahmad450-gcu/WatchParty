@@ -314,7 +314,10 @@ class SyncEngine {
 
     final expected = previous.positionMs +
         (previous.playing ? (nowMs - previousAt) * _rate : 0);
-    final jumped = !previous.buffering && (next.positionMs - expected).abs() > 2500;
+    // Landing where the room already is, is our own seek arriving late.
+    final jumped = !previous.buffering &&
+        (next.positionMs - expected).abs() > 2500 &&
+        (next.positionMs - _target(nowMs)).abs() > 2500;
     if (settled && jumped) {
       _lastCommandAt = nowMs;
       onIntent(PlayerIntent(IntentKind.seek, next.positionMs));

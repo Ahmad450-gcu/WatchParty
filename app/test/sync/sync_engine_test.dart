@@ -518,6 +518,20 @@ void main() {
       expect(h.intents.single.kind, IntentKind.pause);
     });
 
+    test('do not mistake a seek that lands late for the viewer', () {
+      final h = Harness(FakePlayer(), SyncTuning.web)
+        ..set(TimelineState.paused, 269000, cause: 'pause')
+        ..run(6000);
+      // The page was away for a while and only now carries out the seek.
+      h.player.position = 0;
+      h.run(250);
+      h.intents.clear();
+      h.run(6000);
+      h.player.position = 269000;
+      h.run(250);
+      expect(h.intents, isEmpty);
+    });
+
     test('recognise scrubbing', () {
       final h = Harness(FakePlayer(), SyncTuning.web)
         ..set(TimelineState.playing, 0)
