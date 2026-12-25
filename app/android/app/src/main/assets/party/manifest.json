@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "WatchParty",
+  "version": "1.0",
+  "browser_specific_settings": {"gecko": {"id": "party@watchpartyapp.com"}},
+  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons"],
+  "content_scripts": [
+    {
+      "matches": ["https://*.netflix.com/*", "https://*.primevideo.com/*", "https://*.amazon.com/*", "https://*.disneyplus.com/*", "https://*.max.com/*", "https://*.hbomax.com/*", "https://*.hulu.com/*", "https://*.crunchyroll.com/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://*.netflix.com/*", "https://*.primevideo.com/*", "https://*.amazon.com/*", "https://*.disneyplus.com/*", "https://*.max.com/*", "https://*.hbomax.com/*", "https://*.hulu.com/*", "https://*.crunchyroll.com/*"],
+      "js": ["party.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
+}
