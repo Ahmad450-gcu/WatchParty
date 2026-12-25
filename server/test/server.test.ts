@@ -199,6 +199,7 @@ describe("joining", () => {
     const html = await (await call(new URL(inviteUrl).pathname)).text();
     expect(html).not.toContain("<script>");
     expect((await call("/j/nope")).status).toBe(404);
+    expect((await call("/.well-known/assetlinks.json")).status).toBe(404);
   });
 });
 

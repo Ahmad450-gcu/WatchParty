@@ -35,6 +35,8 @@ android {
 
     defaultConfig {
         applicationId = "com.watchpartyapp.watchparty"
+        // -PidSuffix=.trial installs a second copy next to the real app.
+        applicationIdSuffix = project.findProperty("idSuffix") as String?
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Firefox's engine, which plays the streaming services, needs Android 8.
