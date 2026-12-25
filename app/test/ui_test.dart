@@ -576,6 +576,58 @@ void main() {
     await finish(tester, room);
   });
 
+  testWidgets('a picture can be sent with a phone on its side', (tester) async {
+    for (final height in [92.0, 170.0, 400.0]) {
+      final room = await show(
+        tester,
+        snapshot(),
+        (r) => Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            height: height,
+            child: ChatPanel(room: r, onDone: () {}, cramped: height < 100),
+          ),
+        ),
+      );
+      final field = tester.widget<TextField>(find.byType(TextField));
+      await tester.runAsync(() async {
+        field.contentInsertionConfiguration!.onContentInserted(
+          KeyboardInsertedContent(
+            mimeType: 'image/png',
+            uri: 'content://picture',
+            data: img.encodePng(img.Image(width: 20, height: 20)),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      });
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byTooltip('Remove picture'), findsOneWidget);
+      final panel = tester.getRect(find.byType(ChatPanel));
+      for (final tip in ['Send', 'Remove picture']) {
+        final button = tester.getRect(find.byTooltip(tip));
+        expect(panel.contains(button.topLeft) && button.bottom <= panel.bottom, isTrue,
+            reason: '$tip shows at $height');
+      }
+      await finish(tester, room);
+    }
+  });
+
+  testWidgets('an unfinished message survives a look at another tab', (tester) async {
+    final room = await show(
+      tester,
+      snapshot(),
+      (r) => ChatPanel(room: r, onDone: () {}),
+    );
+    await tester.enterText(find.byType(TextField), 'half a thou');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: ChatPanel(room: room, onDone: () {})),
+    ));
+    expect(find.text('half a thou'), findsOneWidget);
+    await finish(tester, room);
+  });
+
   testWidgets('the progress bar keeps its room beside the chat', (tester) async {
     for (final (width, least) in [(410.0, 205.0), (780.0, 205.0)]) {
       final room = await show(
