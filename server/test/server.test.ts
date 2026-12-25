@@ -124,6 +124,12 @@ describe("identity", () => {
     expect(response.status).toBe(400);
   });
 
+  it("tells apps which version is newest and where to get it", async () => {
+    const config = (await (await call("/v1/config")).json()) as Record<string, unknown>;
+    expect(config).toMatchObject({ version: "9.9.9", download: "https://party.test/get" });
+    expect(config.flags).toBeTypeOf("object");
+  });
+
   it("refuses missing and forged sessions", async () => {
     expect((await call("/v1/me")).status).toBe(401);
     expect((await call("/v1/me", "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.")).status).toBe(401);

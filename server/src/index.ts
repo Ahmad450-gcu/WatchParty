@@ -94,7 +94,8 @@ async function api(request: Request, env: Env, path: string): Promise<Response> 
   const route = `${request.method} ${path}`;
 
   if (route === "GET /v1/config") {
-    return Response.json({ flags: await flags(env) }, { headers: { "cache-control": "public, max-age=60" } });
+    const app = { version: env.APP_VERSION, download: env.DOWNLOAD_URL };
+    return Response.json({ flags: await flags(env), ...app }, { headers: { "cache-control": "public, max-age=60" } });
   }
 
   if (route === "POST /v1/session") {

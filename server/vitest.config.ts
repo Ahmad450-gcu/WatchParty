@@ -9,6 +9,8 @@ export default defineConfig(async () => ({
         bindings: {
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
           TOKEN_SECRET: "test-only-secret-test-only-secret",
+          APP_VERSION: "9.9.9",
+          DOWNLOAD_URL: "https://party.test/get",
           LIVEKIT_URL: "",
           LIVEKIT_KEY: "test",
           OPERATOR_KEY: "test-only-operator-key-test-only-key",

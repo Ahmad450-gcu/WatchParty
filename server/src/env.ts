@@ -11,6 +11,8 @@ export interface Env {
   ANDROID_CERT?: string;
   /** Where people get the app. The invite page links to it when set. */
   DOWNLOAD_URL?: string;
+  /** The newest released app. Older ones tell people about it. */
+  APP_VERSION?: string;
   TOKEN_SECRET: string;
   LIVEKIT_URL: string;
   LIVEKIT_KEY: string;
