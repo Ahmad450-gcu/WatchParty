@@ -182,6 +182,7 @@ class SyncEngine {
   bool _stalled = false;
   bool _measureSeek = false;
   int _readySentFor = -1;
+  bool _announced = false;
 
   /// How far behind this player usually lands after a seek.
   double _seekLagMs;
@@ -260,6 +261,7 @@ class SyncEngine {
     _stalled = false;
     _measureSeek = false;
     _readySentFor = -1;
+    _announced = false;
     _alignedFor = -1;
     _landedFor = -1;
     _jumpsLeft = tuning.quickJumps;
@@ -349,6 +351,7 @@ class SyncEngine {
     } else {
       _hold(snapshot, nowMs);
     }
+    _announce();
   }
 
   /// Paused, waiting, or a moment before a scheduled start.
@@ -384,7 +387,7 @@ class SyncEngine {
         _timeline.waitingFor.contains(userId) &&
         _readySentFor != _timeline.revision) {
       _readySentFor = _timeline.revision;
-      onStatus(stalled: false);
+      _tell(stalled: false);
     }
   }
 
@@ -404,19 +407,35 @@ class SyncEngine {
       final past = _startedAt + _startupGraceMs;
       if (!_stalled && nowMs > past && nowMs - _lastSeekAt > _startupGraceMs) {
         _stalled = true;
-        onStatus(stalled: true);
+        _tell(stalled: true);
       }
       return;
     }
     if (_stalled) {
       _stalled = false;
-      onStatus(stalled: false);
+      _tell(stalled: false);
     }
     if (snapshot.buffering || !snapshot.playing) {
       health = _busy(nowMs);
       return;
     }
     _correct(nowMs);
+  }
+
+  void _tell({required bool stalled}) {
+    _announced = true;
+    onStatus(stalled: stalled);
+  }
+
+  /// Someone who joins a film already going is waited for by nobody, but the
+  /// others should still see that they are watching.
+  void _announce() {
+    if (_announced ||
+        health != SyncHealth.synced ||
+        _timeline.state == TimelineState.waiting) {
+      return;
+    }
+    _tell(stalled: false);
   }
 
   void _correct(double nowMs) {
