@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,9 +12,11 @@ import 'theme.dart';
 
 /// The app's sign: a speech bubble that is also a screen.
 class Mark extends StatelessWidget {
-  const Mark({this.size = 20, this.color = Palette.butter, super.key});
+  const Mark({this.size = 20, this.color, super.key});
   final double size;
-  final Color color;
+
+  /// Draws it in this one colour, for example printed on a ticket.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
@@ -24,22 +27,81 @@ class Mark extends StatelessWidget {
       );
 }
 
+/// A speech bubble swirled like a beach ball, around a play button.
 class _MarkPainter extends CustomPainter {
   const _MarkPainter(this.color);
-  final Color color;
+  final Color? color;
+
+  static const _swirl = [
+    Color(0xFFFF4F6D),
+    Color(0xFFFF8A3C),
+    Color(0xFFFFC93C),
+    Color(0xFF2FD08C),
+    Color(0xFF2FB4FF),
+    Color(0xFF7A5CFF),
+    Color(0xFFFF6FC0),
+  ];
+  static const _middle = Offset(12, 10.2);
+
+  static Offset _edge(int slice, double out) =>
+      _middle +
+      Offset.fromDirection(
+        2 * pi * slice / _swirl.length - pi / 2 + out / 30 * 1.43,
+        out,
+      );
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 24);
-    final bubble = Path()
-      ..addRRect(RRect.fromLTRBR(1.5, 2.6, 22.5, 18.2, const Radius.circular(4.6)))
-      ..addPolygon(const [Offset(6, 17), Offset(6, 22.2), Offset(12.2, 17)], true);
-    final play = Path()
-      ..addPolygon(const [Offset(9.2, 6.6), Offset(9.2, 14.2), Offset(16, 10.4)], true);
-    canvas.drawPath(
-      Path.combine(PathOperation.difference, bubble, play),
-      Paint()..color = color,
+    final bubble = Path.combine(
+      PathOperation.union,
+      Path()
+        ..addRRect(RRect.fromLTRBR(1.2, 1.6, 22.8, 18.8, const Radius.circular(6.4))),
+      Path()
+        ..addPolygon(const [Offset(5.2, 16), Offset(5, 23), Offset(13, 18)], true),
     );
+    if (color case final color?) {
+      final play = Path()
+        ..addPolygon(const [Offset(9.6, 6.3), Offset(9.6, 14.1), Offset(16.4, 10.2)], true);
+      canvas.drawPath(
+        Path.combine(PathOperation.difference, bubble, play),
+        Paint()..color = color,
+      );
+      return;
+    }
+    canvas
+      ..save()
+      ..clipPath(bubble);
+    for (var i = 0; i < _swirl.length; i++) {
+      canvas.drawPath(
+        Path()
+          ..addPolygon([
+            for (var out = 0.0; out <= 20; out++) _edge(i, out),
+            // Reaches a little under the next colour, so no gap shows.
+            for (var out = 20.0; out >= 0; out--) _edge(i + 1, out) + Offset.fromDirection(2 * pi * (i + 1) / _swirl.length, 0.08),
+          ], true),
+        Paint()..color = _swirl[i],
+      );
+    }
+    canvas
+      ..restore()
+      ..drawCircle(_middle, 5.5, Paint()..color = Colors.white);
+    final play = Path()
+      ..addPolygon([
+        _middle + const Offset(-1.55, -2.35),
+        _middle + const Offset(-1.55, 2.35),
+        _middle + const Offset(2.55, 0),
+      ], true);
+    canvas
+      ..drawPath(play, Paint()..color = const Color(0xFF3A0A2A))
+      ..drawPath(
+        play,
+        Paint()
+          ..color = const Color(0xFF3A0A2A)
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = 1.1,
+      );
   }
 
   @override
@@ -677,9 +739,13 @@ Widget _menuRow(MenuAction action, {double iconSize = 16}) => Row(
           color: action.danger ? Palette.bad : Palette.soft,
         ),
         const SizedBox(width: 10),
-        Text(
-          action.label,
-          style: Type.label.copyWith(color: action.danger ? Palette.bad : null),
+        Flexible(
+          child: Text(
+            action.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Type.label.copyWith(color: action.danger ? Palette.bad : null),
+          ),
         ),
       ],
     );
