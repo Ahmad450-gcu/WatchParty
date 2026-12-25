@@ -53,6 +53,9 @@ class CallController extends ChangeNotifier {
   bool pushToTalk = false;
   bool _talkHeld = false;
   bool _disposed = false;
+
+  /// Counts joins and departures, so an outdated join can tell it is one.
+  int _attempt = 0;
   Set<String> _blocked = {};
 
   final _problems = StreamController<String>.broadcast();
@@ -95,8 +98,10 @@ class CallController extends ChangeNotifier {
     if (state != CallState.off) return;
     state = CallState.connecting;
     notifyListeners();
+    final attempt = ++_attempt;
     try {
       final access = await api.callAccess(roomId);
+      if (attempt != _attempt) return;
       final room = lk.Room(
         roomOptions: const lk.RoomOptions(
           adaptiveStream: true,
@@ -117,13 +122,15 @@ class CallController extends ChangeNotifier {
         ..on<lk.RoomReconnectingEvent>((_) => _set(CallState.reconnecting))
         ..on<lk.RoomReconnectedEvent>((_) => _set(CallState.on))
         ..on<lk.TrackSubscribedEvent>((_) => _applyBlocked())
-        ..on<lk.RoomDisconnectedEvent>((_) => unawaited(_end()));
+        ..on<lk.RoomDisconnectedEvent>((_) => _cutOff());
       await room
           .connect(access.url, access.token)
           .timeout(const Duration(seconds: 15));
-      if (_disposed) return await _end();
+      // Left again while it was still connecting.
+      if (attempt != _attempt) return;
       _set(CallState.on);
     } on ApiException catch (error) {
+      if (attempt != _attempt) return;
       await _end();
       _tell(
         error.code == 'disabled'
@@ -132,12 +139,20 @@ class CallController extends ChangeNotifier {
       );
     } on Object catch (error) {
       debugPrint('Voice failed: $error');
+      if (attempt != _attempt) return;
       await _end();
       _tell("Couldn't join voice. Try again.");
     }
   }
 
   Future<void> leave() => _end();
+
+  /// The connection was lost for good, rather than left.
+  void _cutOff() {
+    if (!joined) return;
+    unawaited(_end());
+    _tell('Voice was disconnected. Join again when you like.');
+  }
 
   Future<void> setMic(bool on) async {
     micOn = on;
@@ -201,6 +216,7 @@ class CallController extends ChangeNotifier {
   }
 
   Future<void> _end() async {
+    _attempt++;
     final room = _room;
     _room = null;
     micOn = false;

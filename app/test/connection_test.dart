@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:watchparty/call/call_controller.dart';
 import 'package:watchparty/room/api.dart';
 import 'package:watchparty/room/models.dart';
 import 'package:watchparty/room/room_connection.dart';
@@ -175,6 +176,20 @@ void main() {
     expect(clock.isReady, isTrue);
     clock.addSample(sentMs: 10, serverMs: 61010, receivedMs: 50);
     expect(clock.serverNow(0), closeTo(61000, 25));
+  });
+
+  test('leaving voice before it has connected is not an error', () async {
+    final call = CallController(api: Api(server.address), roomId: 'room');
+    final problems = <String>[];
+    call.problems.listen(problems.add);
+    final joining = call.join();
+    expect(call.state, CallState.connecting);
+    await call.leave();
+    await joining;
+    await Future<void>.delayed(Duration.zero);
+    expect(call.state, CallState.off);
+    expect(problems, isEmpty);
+    call.dispose();
   });
 
   test('knows a newer version, and its own', () {
