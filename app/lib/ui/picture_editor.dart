@@ -18,7 +18,7 @@ Future<String?> pickImage() async =>
 /// drawn afresh so that nothing hidden in the photo, such as where it was
 /// taken, comes along. Null when they change their mind.
 Future<Uint8List?> framePicture(BuildContext context, String path) async {
-  final photo = await _open(path, 1200);
+  final photo = await _open(await File(path).readAsBytes(), 1200);
   if (!context.mounted) {
     photo.dispose();
     return null;
@@ -31,9 +31,46 @@ Future<Uint8List?> framePicture(BuildContext context, String path) async {
   return framed;
 }
 
+/// Something ready to send in chat.
+typedef ChatPicture = ({Uint8List bytes, int width, int height, bool gif});
+
+const maxGifBytes = 8000000;
+
+/// Gets a picture ready for chat: small enough to load quickly, and drawn
+/// afresh so that nothing hidden in it is sent. GIFs go as they are, or they
+/// would stop moving. Throws when it is not a picture, or gives null for a GIF
+/// that is too big.
+Future<ChatPicture?> pictureForChat(Uint8List bytes) async {
+  final gif = bytes.length > 6 && String.fromCharCodes(bytes, 0, 4) == 'GIF8';
+  if (gif && bytes.length > maxGifBytes) return null;
+  final photo = await _open(bytes, gif ? 4000 : 1600);
+  try {
+    final (width, height) = (photo.width, photo.height);
+    if (gif) return (bytes: bytes, width: width, height: height, gif: true);
+    // Stickers have see-through edges, which a JPEG would turn black.
+    final pixels = (await photo.toByteData(format: ui.ImageByteFormat.rawStraightRgba))!;
+    var clear = false;
+    for (var i = 3; i < pixels.lengthInBytes && !clear; i += 4 * 7) {
+      clear = pixels.getUint8(i) < 250;
+    }
+    if (clear) {
+      final png = (await photo.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+      if (png.length < 3000000) return (bytes: png, width: width, height: height, gif: false);
+    }
+    return (
+      bytes: await _jpeg(photo, quality: 82),
+      width: width,
+      height: height,
+      gif: false,
+    );
+  } finally {
+    photo.dispose();
+  }
+}
+
 /// Makes a copy of a photo at a size fit for a background.
 Future<Uint8List> backgroundFrom(String path) async {
-  final photo = await _open(path, 1400);
+  final photo = await _open(await File(path).readAsBytes(), 1400);
   try {
     return await _jpeg(photo, quality: 84);
   } finally {
@@ -41,8 +78,8 @@ Future<Uint8List> backgroundFrom(String path) async {
   }
 }
 
-Future<ui.Image> _open(String path, int longest) async {
-  final buffer = await ui.ImmutableBuffer.fromUint8List(await File(path).readAsBytes());
+Future<ui.Image> _open(Uint8List bytes, int longest) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   final codec = await ui.instantiateImageCodecWithSize(
     buffer,
     getTargetSize: (width, height) {

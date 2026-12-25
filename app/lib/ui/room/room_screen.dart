@@ -169,6 +169,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     };
     widget.model.addListener(_modelChanged);
     _call.othersSpeaking.addListener(_applyVolume);
+    _room.quieten.addListener(_applyVolume);
   }
 
   @override
@@ -255,7 +256,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   /// The film steps back while a friend is talking.
   void _applyVolume() {
     final quiet = _duck && _call.othersSpeaking.value;
-    _room.player?.setVolume(quiet ? _volume * 0.35 : _volume);
+    _room.player?.setVolume(_room.quieten.value
+        ? _volume * 0.08
+        : quiet
+            ? _volume * 0.35
+            : _volume);
   }
 
   @override

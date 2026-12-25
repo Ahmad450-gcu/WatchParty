@@ -70,6 +70,7 @@ class Api {
     String path, [
     Map<String, dynamic>? body,
     Uint8List? bytes,
+    Duration patience = const Duration(seconds: 12),
   ]) async {
     final request = http.Request(method, base.resolve(path));
     if (token != null) request.headers['authorization'] = 'Bearer $token';
@@ -81,7 +82,7 @@ class Api {
     final http.Response response;
     try {
       response = await http.Response.fromStream(
-        await _client.send(request).timeout(const Duration(seconds: 12)),
+        await _client.send(request).timeout(patience),
       );
     } on Exception {
       throw const ApiException('offline');
@@ -166,6 +167,37 @@ class Api {
   Future<({String url, String token})> callAccess(String roomId) async {
     final json = await _send('POST', '/v1/rooms/$roomId/call');
     return (url: json['url'] as String, token: json['token'] as String);
+  }
+
+  /// Puts a picture, GIF or voice message in the room and gives back its id.
+  Future<String> sendMedia(String roomId, Uint8List bytes) async =>
+      (await _send(
+        'POST',
+        '/v1/rooms/$roomId/media',
+        null,
+        bytes,
+        const Duration(minutes: 2),
+      ))['id'] as String;
+
+  String mediaUrl(String roomId, String id) =>
+      '${base.resolve('/v1/rooms/$roomId/media/$id')}';
+
+  /// Pictures and voice messages open only for people in the room.
+  Map<String, String> get mediaHeaders => {
+        if (token != null) 'authorization': 'Bearer $token',
+      };
+
+  Future<Uint8List> media(String roomId, String id) async {
+    final http.Response response;
+    try {
+      response = await _client
+          .get(Uri.parse(mediaUrl(roomId, id)), headers: mediaHeaders)
+          .timeout(const Duration(seconds: 30));
+    } on Exception {
+      throw const ApiException('offline');
+    }
+    if (response.statusCode != 200) throw const ApiException('not_found');
+    return response.bodyBytes;
   }
 
   Future<void> report({

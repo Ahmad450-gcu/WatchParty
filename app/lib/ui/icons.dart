@@ -40,6 +40,8 @@ abstract final class Ic {
   static const smiley = IconData(0xe436, fontFamily: 'Phosphor');
   static const globe = IconData(0xe288, fontFamily: 'Phosphor');
   static const image = IconData(0xe2ca, fontFamily: 'Phosphor');
+  static const gauge = IconData(0xe628, fontFamily: 'Phosphor');
+  static const stop = IconData(0xe46c, fontFamily: 'PhosphorFill');
   static const link = IconData(0xe2e2, fontFamily: 'Phosphor');
   static const folder = IconData(0xe256, fontFamily: 'Phosphor');
   static const film = IconData(0xe792, fontFamily: 'Phosphor');

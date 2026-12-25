@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,9 +9,11 @@ import '../../room/models.dart';
 import '../../room/room_controller.dart';
 import '../icons.dart';
 import '../kit.dart';
+import '../picture_editor.dart';
 import '../platform.dart';
 import '../theme.dart';
 import 'chat_background.dart';
+import 'chat_media.dart';
 import 'cheers.dart';
 import 'people.dart';
 
@@ -43,8 +48,118 @@ class _ChatPanelState extends State<ChatPanel> {
   late final _focus = FocusNode(onKeyEvent: _onKey);
   ChatMessage? _replyTo;
 
+  /// Chosen but not sent yet, so that words can be added.
+  ChatPicture? _picture;
+  bool _preparing = false;
+  final _recorder = VoiceRecorder();
+  late final _playback = VoicePlayback(widget.room);
+
+  @override
+  void initState() {
+    super.initState();
+    _recorder.addListener(_quieten);
+    _playback.addListener(_quieten);
+  }
+
+  bool _recording = false;
+
+  /// The film steps back, so that voices are heard and it is not recorded.
+  void _quieten() {
+    widget.room.quieten.value = _recorder.active || _playback.playing;
+    if (_recorder.active != _recording) {
+      setState(() => _recording = _recorder.active);
+    }
+  }
+
+  Future<void> _attach(Future<Uint8List?> Function() choose) async {
+    if (_preparing) return;
+    setState(() => _preparing = true);
+    try {
+      final bytes = await choose();
+      if (bytes == null) return;
+      final picture = await pictureForChat(bytes);
+      if (!mounted) return;
+      if (picture == null) {
+        showNotice(context, 'That GIF is too big. The limit is 8 MB.');
+        return;
+      }
+      setState(() => _picture = picture);
+      _focus.requestFocus();
+    } on Object {
+      if (mounted) showNotice(context, "That picture couldn't be opened.");
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+    }
+  }
+
+  void _choosePicture() => unawaited(_attach(() async {
+        final path = await pickImage();
+        return path == null ? null : File(path).readAsBytes();
+      }));
+
+  Future<void> _record() async {
+    unawaited(_playback.stop());
+    final problem = await _recorder.start();
+    if (problem != null && mounted) showNotice(context, problem);
+  }
+
+  Future<void> _sendVoice() async {
+    final reply = _replyTo?.id;
+    final clip = await _recorder.finish();
+    if (!mounted) return;
+    if (clip == null) {
+      showNotice(context, 'That was too short to send.');
+      return;
+    }
+    setState(() => _replyTo = null);
+    _toNewest();
+    await widget.room.sendMedia(
+      clip.bytes,
+      replyTo: reply,
+      durationMs: clip.durationMs,
+      levels: clip.levels,
+    );
+  }
+
+  Future<void> _sendPicture(ChatPicture picture) async {
+    final text = _input.text;
+    final reply = _replyTo;
+    _input.clear();
+    setState(() {
+      _picture = null;
+      _replyTo = null;
+    });
+    _toNewest();
+    final sent = await widget.room.sendMedia(
+      picture.bytes,
+      text: text,
+      replyTo: reply?.id,
+      width: picture.width,
+      height: picture.height,
+    );
+    // Give it back to try again, unless something else was started.
+    if (!sent && mounted && _picture == null && _input.text.isEmpty) {
+      _input.text = text;
+      setState(() {
+        _picture = picture;
+        _replyTo = reply;
+      });
+    }
+  }
+
+  void _toNewest() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
   @override
   void dispose() {
+    _recorder.removeListener(_quieten);
+    _playback.removeListener(_quieten);
+    final quieten = widget.room.quieten;
+    // After this frame, because others redraw when it changes.
+    scheduleMicrotask(() => widget.room.isDisposed ? null : quieten.value = false);
+    _recorder.dispose();
+    _playback.dispose();
     _input.dispose();
     _scroll.dispose();
     _focus.dispose();
@@ -53,7 +168,11 @@ class _ChatPanelState extends State<ChatPanel> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
-      setState(() => _replyTo = null);
+      setState(() {
+        _replyTo = null;
+        _picture = null;
+      });
+      if (_recorder.active) _recorder.cancel();
       widget.onDone();
       return KeyEventResult.handled;
     }
@@ -61,11 +180,16 @@ class _ChatPanelState extends State<ChatPanel> {
   }
 
   void _send() {
+    if (_picture case final picture?) {
+      unawaited(_sendPicture(picture));
+      _focus.requestFocus();
+      return;
+    }
     widget.room.sendChat(_input.text, replyTo: _replyTo?.id);
     _input.clear();
     setState(() => _replyTo = null);
     _focus.requestFocus();
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _toNewest();
   }
 
   @override
@@ -96,6 +220,13 @@ class _ChatPanelState extends State<ChatPanel> {
                   itemBuilder: (context, i) {
                     final index = messages.length - 1 - i;
                     final message = messages[index];
+                    if (message.isEvent) {
+                      return _Event(
+                        key: ValueKey(message.id),
+                        message: message,
+                        onPicture: onPicture,
+                      );
+                    }
                     final previous = index > 0 ? messages[index - 1] : null;
                     return _Message(
                       key: ValueKey(message.id),
@@ -103,9 +234,11 @@ class _ChatPanelState extends State<ChatPanel> {
                       message: message,
                       onPicture: onPicture,
                       repliedTo: byId[message.replyTo],
+                      playback: _playback,
                       continues: previous?.userId == message.userId &&
+                          !previous!.isEvent &&
                           message.replyTo == null &&
-                          message.at.difference(previous!.at).inMinutes < 3,
+                          message.at.difference(previous.at).inMinutes < 3,
                       onReply: () {
                         setState(() => _replyTo = message);
                         _focus.requestFocus();
@@ -116,6 +249,20 @@ class _ChatPanelState extends State<ChatPanel> {
             ],
           ),
         ),
+        if (widget.room.sendingMedia > 0)
+          Semantics(
+            liveRegion: true,
+            child: const Padding(
+              padding: EdgeInsets.fromLTRB(16, 6, 16, 2),
+              child: Row(
+                children: [
+                  Spinner(size: 12),
+                  SizedBox(width: 8),
+                  Text('Sending…', style: Type.small),
+                ],
+              ),
+            ),
+          ),
         if (!widget.cramped)
           Padding(
           padding: const EdgeInsets.fromLTRB(8, 4, 12, 2),
@@ -149,7 +296,7 @@ class _ChatPanelState extends State<ChatPanel> {
   Widget _composer() => ListenableBuilder(
         listenable: Listenable.merge([_input, _focus]),
         builder: (context, _) {
-          final ready = _input.text.trim().isNotEmpty;
+          final ready = _picture != null || _input.text.trim().isNotEmpty;
           return AnimatedContainer(
             duration: Motion.quick,
             decoration: BoxDecoration(
@@ -171,7 +318,7 @@ class _ChatPanelState extends State<ChatPanel> {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            'Replying to ${target.name}: ${target.text}',
+                            'Replying to ${target.name}: ${target.summary}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Type.small,
@@ -185,9 +332,53 @@ class _ChatPanelState extends State<ChatPanel> {
                       ],
                     ),
                   ),
+                if (_picture case final picture?)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 4, 0),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: Shape.small,
+                          child: Image.memory(
+                            picture.bytes,
+                            width: 56,
+                            height: 56,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            semanticLabel: 'The picture you are about to send',
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            picture.gif ? 'GIF ready to send' : 'Photo ready to send',
+                            style: Type.small,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Remove picture',
+                          icon: const Icon(Ic.close, size: 14),
+                          onPressed: () => setState(() => _picture = null),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_recording)
+                  RecordingBar(recorder: _recorder, onSend: _sendVoice)
+                else
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 4, 0, 4),
+                      child: IconButton(
+                        tooltip: 'Send a photo or GIF',
+                        icon: _preparing
+                            ? const Spinner()
+                            : const Icon(Ic.image, color: Palette.soft),
+                        onPressed: _preparing ? null : _choosePicture,
+                      ),
+                    ),
                     Expanded(
                       child: TextField(
                         controller: _input,
@@ -198,6 +389,17 @@ class _ChatPanelState extends State<ChatPanel> {
                         textInputAction: TextInputAction.send,
                         textCapitalization: TextCapitalization.sentences,
                         onEditingComplete: _send,
+                        // GIFs and stickers from a phone's own keyboard.
+                        contentInsertionConfiguration: ContentInsertionConfiguration(
+                          allowedMimeTypes: const [
+                            'image/gif',
+                            'image/png',
+                            'image/jpeg',
+                            'image/webp',
+                          ],
+                          onContentInserted: (content) =>
+                              unawaited(_attach(() async => content.data)),
+                        ),
                         onChanged: (text) =>
                             text.trim().isEmpty ? null : widget.room.sayTyping(),
                         decoration: InputDecoration(
@@ -208,7 +410,7 @@ class _ChatPanelState extends State<ChatPanel> {
                           enabledBorder: InputBorder.none,
                           focusedBorder: InputBorder.none,
                           contentPadding: EdgeInsets.fromLTRB(
-                            12,
+                            6,
                             isDesktop ? 11 : 13,
                             4,
                             isDesktop ? 11 : 13,
@@ -218,11 +420,17 @@ class _ChatPanelState extends State<ChatPanel> {
                     ),
                     Padding(
                       padding: const EdgeInsets.all(4),
-                      child: IconButton(
-                        tooltip: 'Send',
-                        icon: Icon(Ic.send, color: ready ? Palette.butter : Palette.muted),
-                        onPressed: ready ? _send : null,
-                      ),
+                      child: ready
+                          ? IconButton(
+                              tooltip: 'Send',
+                              icon: const Icon(Ic.send, color: Palette.butter),
+                              onPressed: _send,
+                            )
+                          : IconButton(
+                              tooltip: 'Record a voice message',
+                              icon: const Icon(Ic.mic, color: Palette.soft),
+                              onPressed: _record,
+                            ),
                     ),
                   ],
                 ),
@@ -233,8 +441,36 @@ class _ChatPanelState extends State<ChatPanel> {
       );
 }
 
+/// A quiet line, such as "Bob joined".
+class _Event extends StatelessWidget {
+  const _Event({required this.message, required this.onPicture, super.key});
+  final ChatMessage message;
+  final bool onPicture;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: onPicture
+              ? BoxDecoration(
+                  color: Palette.panel.withValues(alpha: 0.84),
+                  borderRadius: Shape.small,
+                )
+              : null,
+          child: Text(
+            message.text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Type.small,
+          ),
+        ),
+      );
+}
+
 class _Message extends StatefulWidget {
   const _Message({
+    required this.playback,
     required this.room,
     required this.message,
     required this.repliedTo,
@@ -245,6 +481,7 @@ class _Message extends StatefulWidget {
   });
 
   final RoomController room;
+  final VoicePlayback playback;
   final ChatMessage message;
   final ChatMessage? repliedTo;
   final bool continues;
@@ -333,7 +570,7 @@ class _MessageState extends State<_Message> {
       [
         if (!reactionsOnly) ...[
           MenuAction(Ic.reply, 'Reply', widget.onReply),
-          MenuAction(
+          if (message.text.isNotEmpty) MenuAction(
             Ic.copy,
             'Copy',
             () => Clipboard.setData(ClipboardData(text: message.text)),
@@ -449,13 +686,21 @@ class _MessageState extends State<_Message> {
                               ),
                             ),
                             child: Text(
-                              '${repliedTo.name}: ${repliedTo.text}',
+                              '${repliedTo.name}: ${repliedTo.summary}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Type.small,
                             ),
                           ),
-                        Text.rich(
+                        if (message.media case final media?)
+                          media.kind == ChatMediaKind.voice
+                              ? VoiceNote(media: media, playback: widget.playback)
+                              : ChatPhoto(
+                                  room: widget.room,
+                                  media: media,
+                                  from: message.name,
+                                ),
+                        if (message.text.isNotEmpty) Text.rich(
                           _body(message.text, state.canControl && state.current != null),
                           style: Type.body,
                         ),

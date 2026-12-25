@@ -144,6 +144,51 @@ class Member {
   final String? reason;
 }
 
+enum ChatMediaKind {
+  image('Photo'),
+  gif('GIF'),
+  voice('Voice message');
+
+  const ChatMediaKind(this.label);
+  final String label;
+}
+
+/// A picture, GIF or voice message sent in chat. The file is in the room.
+class ChatMedia {
+  const ChatMedia({
+    required this.id,
+    required this.kind,
+    this.width,
+    this.height,
+    this.durationMs,
+    this.levels = const [],
+  });
+
+  /// Null for kinds that only a later version of the app knows.
+  static ChatMedia? parse(Object? json) {
+    if (json is! Map) return null;
+    final kind = ChatMediaKind.values.asNameMap()[json['kind']];
+    if (kind == null) return null;
+    return ChatMedia(
+      id: json['id'] as String,
+      kind: kind,
+      width: json['width'] as int?,
+      height: json['height'] as int?,
+      durationMs: json['durationMs'] as int?,
+      levels: (json['levels'] as List? ?? const []).cast<int>(),
+    );
+  }
+
+  final String id;
+  final ChatMediaKind kind;
+  final int? width;
+  final int? height;
+  final int? durationMs;
+
+  /// Loudness over time, from 0 to 9.
+  final List<int> levels;
+}
+
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -152,8 +197,19 @@ class ChatMessage {
     required this.text,
     required this.at,
     this.replyTo,
+    this.media,
+    this.isEvent = false,
     this.reactions = const {},
   });
+
+  /// Something that happened in the room, such as a friend arriving.
+  ChatMessage.event(this.text, {required this.userId, required this.at})
+      : id = 'event-${at.microsecondsSinceEpoch}-$userId',
+        name = '',
+        replyTo = null,
+        media = null,
+        isEvent = true,
+        reactions = const {};
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
         id: json['id'] as String,
@@ -161,6 +217,7 @@ class ChatMessage {
         name: json['name'] as String,
         text: json['text'] as String,
         replyTo: json['replyTo'] as String?,
+        media: ChatMedia.parse(json['media']),
         at: DateTime.fromMillisecondsSinceEpoch((json['at'] as num).toInt()),
         reactions: parseReactions(json['reactions']),
       );
@@ -176,6 +233,11 @@ class ChatMessage {
   final String text;
   final DateTime at;
   final String? replyTo;
+  final ChatMedia? media;
+  final bool isEvent;
+
+  /// The message in a few words, for replies and notices.
+  String get summary => text.isNotEmpty ? text : media?.kind.label ?? '';
 
   /// Emoji to the ids of people who used it.
   final Map<String, List<String>> reactions;
@@ -187,6 +249,7 @@ class ChatMessage {
         text: text,
         at: at,
         replyTo: replyTo,
+        media: media,
         reactions: next,
       );
 }
