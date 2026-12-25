@@ -265,6 +265,10 @@ void main() {
     await members(['ann', 'cat']);
     await tester.pump(const Duration(seconds: 7));
     expect(find.text('Bob left'), findsOneWidget);
+    // Back a moment later: the chat forgets it, instead of adding a line.
+    await members(['ann', 'bob', 'cat']);
+    expect(find.text('Bob left'), findsNothing);
+    expect(find.text('Bob joined'), findsNothing);
     await finish(tester, room);
   });
 

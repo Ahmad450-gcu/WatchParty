@@ -130,12 +130,23 @@ class RoomController extends ChangeNotifier {
   /// within moments, and nobody needs to read about that.
   final Map<String, Timer> _away = {};
   static const _awayFor = Duration(seconds: 6);
+  static const _backWithin = Duration(minutes: 2);
 
   void _noteComings(RoomSnapshot before, RoomSnapshot now) {
     for (final member in now.members) {
       if (member.userId == now.me || before.member(member.userId) != null) continue;
       final away = _away.remove(member.userId)?..cancel();
-      if (away == null) _note('${member.name} joined', member.userId);
+      if (away != null) continue;
+      // A phone that was locked for a minute: take back "left" rather than
+      // filling the chat with comings and goings.
+      final left = _events.lastIndexWhere((e) => e.userId == member.userId);
+      if (left >= 0 &&
+          _events[left].text.endsWith(' left') &&
+          _events[left].at.add(_backWithin).isAfter(_now())) {
+        _events.removeAt(left);
+      } else {
+        _note('${member.name} joined', member.userId);
+      }
     }
     for (final member in before.members) {
       if (member.userId == now.me || now.member(member.userId) != null) continue;
@@ -148,17 +159,17 @@ class RoomController extends ChangeNotifier {
     }
   }
 
+  /// The server's clock, so that events fall in the right place among messages.
+  DateTime _now() {
+    final clock = connection.clock;
+    return clock.isReady
+        ? DateTime.fromMillisecondsSinceEpoch(clock.serverNow(monotonicMs()).round())
+        : DateTime.now();
+  }
+
   void _note(String text, String userId) {
     if (blocked.contains(userId)) return;
-    // The server's clock, so that it falls in the right place among messages.
-    final clock = connection.clock;
-    _events.add(ChatMessage.event(
-      text,
-      userId: userId,
-      at: clock.isReady
-          ? DateTime.fromMillisecondsSinceEpoch(clock.serverNow(monotonicMs()).round())
-          : DateTime.now(),
-    ));
+    _events.add(ChatMessage.event(text, userId: userId, at: _now()));
     if (_events.length > 50) _events.removeAt(0);
     if (!chatVisible) _notices.add(text);
   }
