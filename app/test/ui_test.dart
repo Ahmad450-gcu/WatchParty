@@ -576,6 +576,36 @@ void main() {
     await finish(tester, room);
   });
 
+  testWidgets('the progress bar keeps its room beside the chat', (tester) async {
+    for (final (width, least) in [(410.0, 205.0), (780.0, 205.0)]) {
+      final room = await show(
+        tester,
+        snapshot(),
+        (r) => MediaQuery(
+          data: const MediaQueryData(size: Size(780, 360)),
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            child: SizedBox(
+              width: width,
+              child: ControlBar(
+                room: r,
+                volume: 1,
+                onVolume: (_) {},
+                fullScreen: false,
+                onFullScreen: () {},
+                onAdd: () {},
+              ),
+            ),
+          ),
+        ),
+        width: 1000,
+      );
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byType(Slider)).width, greaterThan(least));
+      await finish(tester, room);
+    }
+  });
+
   testWidgets('everything fits a small phone with large text', (tester) async {
     for (final build in <Widget Function(RoomController)>[
       (r) => Stage(room: r, onAdd: () {}, onChooseFile: () {}),
