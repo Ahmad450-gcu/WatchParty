@@ -90,12 +90,16 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
           SafeArea(
             child: Align(
               alignment: wide ? Alignment.centerLeft : Alignment.bottomCenter,
-              child: SingleChildScrollView(
-                reverse: !wide,
-                padding: EdgeInsets.fromLTRB(wide ? 64 : 22, 72, 22, wide ? 40 : 24),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: wide ? 470 : 480),
-                  child: _form(context),
+              child: Padding(
+                // The form scrolls below the name of the app, never under it.
+                padding: const EdgeInsets.only(top: 60),
+                child: SingleChildScrollView(
+                  reverse: !wide,
+                  padding: EdgeInsets.fromLTRB(wide ? 64 : 22, 12, 22, wide ? 40 : 24),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: wide ? 470 : 480),
+                    child: _form(context),
+                  ),
                 ),
               ),
             ),

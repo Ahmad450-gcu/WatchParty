@@ -210,6 +210,20 @@ void main() {
     expect(button().onPressed, isNotNull);
   });
 
+  testWidgets('the welcome form stays below the logo while typing', (tester) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(720, 1600);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+    addTearDown(tester.view.reset);
+    final model = AppModel(Api(Uri.parse('http://test')));
+    await tester.pumpWidget(
+      MaterialApp(theme: buildTheme(), home: WelcomeScreen(model: model)),
+    );
+    final form = tester.getRect(find.byType(SingleChildScrollView));
+    final logo = tester.getRect(find.byType(AppBarMark));
+    expect(form.top, greaterThanOrEqualTo(logo.bottom));
+  });
+
   testWidgets('chat groups messages and hides blocked people', (tester) async {
     final room = await show(
       tester,
