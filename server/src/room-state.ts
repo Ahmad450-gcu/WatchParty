@@ -121,7 +121,10 @@ function guard(state: RoomState, userId: string, itemId: string): Result {
 export function play(state: RoomState, userId: string, itemId: string, now: number): Result {
   const allowed = guard(state, userId, itemId);
   if (!allowed.ok || state.timeline.state === "playing") return allowed;
-  const atEnd = state.current?.durationMs && state.timeline.positionMs >= state.current.durationMs - 500;
+  // Players may call a film over a little before its last moment.
+  const atEnd =
+    state.timeline.cause === "ended" ||
+    (state.current?.durationMs && state.timeline.positionMs >= state.current.durationMs - 500);
   change(
     state,
     {
