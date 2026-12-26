@@ -642,6 +642,31 @@ void main() {
     await finish(tester, room);
   });
 
+  testWidgets('a sent message does not come back when the phone turns', (tester) async {
+    final room = await show(
+      tester,
+      snapshot(),
+      (r) => ChatPanel(key: const ValueKey('upright'), room: r, onDone: () {}),
+    );
+    await tester.enterText(find.byType(TextField), 'half a thou');
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ChatPanel(key: const ValueKey('sideways'), room: room, onDone: () {}),
+      ),
+    ));
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'half a thou');
+    await tester.enterText(find.byType(TextField), 'sent');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ChatPanel(key: const ValueKey('again'), room: room, onDone: () {}),
+      ),
+    ));
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    await finish(tester, room);
+  });
+
   testWidgets('the progress bar keeps its room beside the chat', (tester) async {
     for (final (width, least) in [(410.0, 205.0), (780.0, 205.0)]) {
       final room = await show(

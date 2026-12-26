@@ -58,6 +58,9 @@ class _ChatPanelState extends State<ChatPanel> {
   void initState() {
     super.initState();
     _input.text = widget.room.draft;
+    // Kept at every change: when the phone turns, the new chat opens before
+    // this one closes.
+    _input.addListener(() => widget.room.draft = _input.text);
     _recorder.addListener(_quieten);
     _playback.addListener(_quieten);
   }
@@ -170,7 +173,6 @@ class _ChatPanelState extends State<ChatPanel> {
     scheduleMicrotask(() => widget.room.isDisposed ? null : quieten.value = false);
     _recorder.dispose();
     _playback.dispose();
-    widget.room.draft = _input.text;
     _input.dispose();
     _scroll.dispose();
     _focus.dispose();
