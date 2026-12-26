@@ -115,6 +115,11 @@ const YOUTUBE_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"
       var start=warming.start;warming=null;
       player.pauseVideo();player.seekTo(start,true);applyVolume();player.setPlaybackRate(speed);loaded=true;now=start;state=2;
     }
+    // A film left at its end is over before it can warm up. It is as ready as
+    // it can be: without this it would stay "Loading" and never play again.
+    else if(warming&&state===0&&warming.start>0&&warming.start>=(player.getDuration()||0)-5&&now>=warming.start-5){
+      warming=null;applyVolume();player.setPlaybackRate(speed);loaded=true;
+    }
     send('position',{position:now,duration:player.getDuration()||0,state:state,loaded:loaded});
   }
   function load(id,start){
