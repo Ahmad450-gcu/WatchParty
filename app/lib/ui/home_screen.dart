@@ -22,7 +22,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const _starting = 'start';
   static const _joining = 'join';
 
@@ -45,12 +45,15 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _model.addListener(_checkInvite);
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_loadRecent());
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkInvite());
   }
 
   @override
   void dispose() {
+    _again?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _page.dispose();
     _model.removeListener(_checkInvite);
     _code.dispose();
@@ -72,12 +75,33 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(_enter(_joining, () => _model.api.joinInvite(invite)));
   }
 
+  /// Whether the server could not be reached, and when to try again.
+  bool _offline = false;
+  Timer? _again;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_loadRecent());
+  }
+
   Future<void> _loadRecent() async {
+    _again?.cancel();
     try {
       final rooms = await _model.api.recentRooms();
-      if (mounted) setState(() => _recent = rooms);
-    } on ApiException {
-      if (mounted) setState(() => _recent = const []);
+      if (!mounted) return;
+      setState(() {
+        _recent = rooms;
+        _offline = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _recent ??= const [];
+        _offline = error.code == 'offline';
+      });
+      if (_offline) _again = Timer(const Duration(seconds: 10), _loadRecent);
+      // Goes back to the first screen when the account no longer exists.
+      if (error.code == 'signed_out') unawaited(_model.refreshBlocked());
     }
   }
 
@@ -413,6 +437,38 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 12),
           field,
         ],
+        if (_offline)
+          const Padding(
+            padding: EdgeInsets.only(top: 16),
+            child: _Line(
+              icon: Spinner(size: 14, color: Palette.warn),
+              text: "Can't reach WatchParty. Check your internet. Trying again…",
+            ),
+          )
+        else
+          ListenableBuilder(
+            listenable: _model,
+            builder: (context, _) => !_model.showsUpdate
+                ? const SizedBox()
+                : Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: _Line(
+                      icon: const Icon(Ic.refresh, size: 18, color: Palette.butter),
+                      text: 'Version ${_model.update!.version} is ready',
+                      actions: [
+                        TextButton(
+                          onPressed: () => getUpdate(context, _model),
+                          child: const Text('Download'),
+                        ),
+                        IconButton(
+                          tooltip: 'Not now',
+                          icon: const Icon(Ic.close, size: 14),
+                          onPressed: _model.ignoreUpdate,
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
       ],
     );
   }
@@ -536,4 +592,33 @@ class _ShelfState extends State<_Shelf> {
       ],
     );
   }
+}
+
+/// One line of news under the ways to start.
+class _Line extends StatelessWidget {
+  const _Line({required this.icon, required this.text, this.actions = const []});
+  final Widget icon;
+  final String text;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        liveRegion: true,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+          decoration: const BoxDecoration(
+            color: Palette.velvetRaised,
+            borderRadius: Shape.control,
+          ),
+          child: Row(
+            children: [
+              icon,
+              const SizedBox(width: 12),
+              Expanded(child: Text(text, style: Type.label)),
+              ...actions,
+            ],
+          ),
+        ),
+      );
 }

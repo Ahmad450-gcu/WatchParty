@@ -173,6 +173,14 @@ describe("queue", () => {
     expect(r.ended(s, "bob", "v1", ["ann", "bob"], T + 60_000).ok).toBe(false);
   });
 
+  it("starts a finished film from the beginning, even if it was called over early", () => {
+    const at = T + 598_000;
+    expect(r.ended(s, "ann", "v1", ["ann"], at).ok).toBe(true);
+    expect(s.timeline).toMatchObject({ state: "paused", cause: "ended" });
+    r.play(s, "ann", "v1", at + 1000);
+    expect(s.timeline).toMatchObject({ state: "playing", positionMs: 0 });
+  });
+
   it("reorders, and lets people remove their own additions", () => {
     for (const id of ["a", "b", "c"]) r.queueAdd(s, id === "b" ? "bob" : "ann", video, id);
     r.queueMove(s, "ann", "c", 0);

@@ -57,6 +57,10 @@ class _ChatPanelState extends State<ChatPanel> {
   @override
   void initState() {
     super.initState();
+    _input.text = widget.room.draft;
+    // Kept at every change: when the phone turns, the new chat opens before
+    // this one closes.
+    _input.addListener(() => widget.room.draft = _input.text);
     _recorder.addListener(_quieten);
     _playback.addListener(_quieten);
   }
@@ -112,13 +116,22 @@ class _ChatPanelState extends State<ChatPanel> {
       return;
     }
     setState(() => _replyTo = null);
+    await _sendClip(clip, reply);
+  }
+
+  /// A voice message that could not be sent, kept to try again.
+  (VoiceClip, String?)? _unsent;
+
+  Future<void> _sendClip(VoiceClip clip, String? reply) async {
+    setState(() => _unsent = null);
     _toNewest();
-    await widget.room.sendMedia(
+    final sent = await widget.room.sendMedia(
       clip.bytes,
       replyTo: reply,
       durationMs: clip.durationMs,
       levels: clip.levels,
     );
+    if (!sent && mounted) setState(() => _unsent = (clip, reply));
   }
 
   Future<void> _sendPicture(ChatPicture picture) async {
@@ -197,6 +210,21 @@ class _ChatPanelState extends State<ChatPanel> {
     final messages = widget.room.visibleChat;
     final byId = {for (final m in messages) m.id: m};
     final onPicture = widget.look.busy;
+    return LayoutBuilder(builder: (context, box) {
+      // A phone on its side has room for little more than the box itself.
+      final short = box.maxHeight < 260;
+      return _column(messages, byId, onPicture, short);
+    });
+  }
+
+  Widget _column(
+    List<ChatMessage> messages,
+    Map<String, ChatMessage> byId,
+    bool onPicture,
+    bool short,
+  ) {
+    final waiting = widget.room.waitingMessages;
+    final busy = _picture != null || _replyTo != null || _unsent != null || _recording;
     return Column(
       children: [
         Expanded(
@@ -205,7 +233,9 @@ class _ChatPanelState extends State<ChatPanel> {
             children: [
               if (widget.look != ChatLook.plain)
                 ChatBackground(look: widget.look, own: widget.ownPicture),
-              messages.isEmpty
+              if (messages.isEmpty && short)
+                const SizedBox()
+              else messages.isEmpty
               ? _onSurface(onPicture, const EmptyNote(
                   icon: Ic.chat,
                   title: 'No messages yet',
@@ -249,21 +279,32 @@ class _ChatPanelState extends State<ChatPanel> {
             ],
           ),
         ),
-        if (widget.room.sendingMedia > 0)
+        if (widget.room.sendingMedia > 0 || waiting > 0)
           Semantics(
             liveRegion: true,
-            child: const Padding(
-              padding: EdgeInsets.fromLTRB(16, 6, 16, 2),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
               child: Row(
                 children: [
-                  Spinner(size: 12),
-                  SizedBox(width: 8),
-                  Text('Sending…', style: Type.small),
+                  const Spinner(size: 12),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      waiting == 0
+                          ? 'Sending…'
+                          : waiting == 1
+                              ? "Your message will be sent when you're back online"
+                              : "$waiting messages will be sent when you're back online",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Type.small,
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
-        if (!widget.cramped)
+        if (!widget.cramped && !(short && busy))
           Padding(
           padding: const EdgeInsets.fromLTRB(8, 4, 12, 2),
           child: CheerBar(room: widget.room),
@@ -271,8 +312,8 @@ class _ChatPanelState extends State<ChatPanel> {
         Padding(
           // Keeps the box, and so the keyboard, when its neighbours change.
           key: const ValueKey('composer'),
-          padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
-          child: _composer(),
+          padding: EdgeInsets.fromLTRB(12, 2, 12, short ? 6 : 12),
+          child: _composer(short),
         ),
       ],
     );
@@ -293,7 +334,7 @@ class _ChatPanelState extends State<ChatPanel> {
           ),
         );
 
-  Widget _composer() => ListenableBuilder(
+  Widget _composer(bool short) => ListenableBuilder(
         listenable: Listenable.merge([_input, _focus]),
         builder: (context, _) {
           final ready = _picture != null || _input.text.trim().isNotEmpty;
@@ -332,7 +373,34 @@ class _ChatPanelState extends State<ChatPanel> {
                       ],
                     ),
                   ),
-                if (_picture case final picture?)
+                if (_unsent case (final clip, final reply)? when !_recording)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
+                    child: Row(
+                      children: [
+                        const Icon(Ic.warning, size: 14, color: Palette.warn),
+                        const SizedBox(width: 6),
+                        const Expanded(
+                          child: Text(
+                            'Voice message not sent',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Type.small,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => _sendClip(clip, reply),
+                          child: const Text('Try again'),
+                        ),
+                        IconButton(
+                          tooltip: 'Discard voice message',
+                          icon: const Icon(Ic.close, size: 14),
+                          onPressed: () => setState(() => _unsent = null),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_picture case final picture? when !short)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 10, 4, 0),
                     child: Row(
@@ -371,20 +439,38 @@ class _ChatPanelState extends State<ChatPanel> {
                   children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(4, 4, 0, 4),
-                      child: IconButton(
-                        tooltip: 'Send a photo or GIF',
-                        icon: _preparing
-                            ? const Spinner()
-                            : const Icon(Ic.image, color: Palette.soft),
-                        onPressed: _preparing ? null : _choosePicture,
-                      ),
+                      // Without height for a line of its own, the picture takes
+                      // the place of the button that chose it.
+                      child: short && _picture != null
+                          ? IconButton(
+                              tooltip: 'Remove picture',
+                              padding: const EdgeInsets.all(4),
+                              icon: ClipRRect(
+                                borderRadius: Shape.small,
+                                child: Image.memory(
+                                  _picture!.bytes,
+                                  width: 32,
+                                  height: 32,
+                                  fit: BoxFit.cover,
+                                  gaplessPlayback: true,
+                                ),
+                              ),
+                              onPressed: () => setState(() => _picture = null),
+                            )
+                          : IconButton(
+                              tooltip: 'Send a photo or GIF',
+                              icon: _preparing
+                                  ? const Spinner()
+                                  : const Icon(Ic.image, color: Palette.soft),
+                              onPressed: _preparing ? null : _choosePicture,
+                            ),
                     ),
                     Expanded(
                       child: TextField(
                         controller: _input,
                         focusNode: _focus,
                         minLines: 1,
-                        maxLines: 4,
+                        maxLines: short ? 1 : 4,
                         maxLength: 1000,
                         textInputAction: TextInputAction.send,
                         textCapitalization: TextCapitalization.sentences,
@@ -422,14 +508,14 @@ class _ChatPanelState extends State<ChatPanel> {
                       padding: const EdgeInsets.all(4),
                       child: ready
                           ? IconButton(
-                              tooltip: 'Send',
-                              icon: const Icon(Ic.send, color: Palette.butter),
-                              onPressed: _send,
+                            tooltip: 'Send',
+                            icon: const Icon(Ic.send, color: Palette.butter),
+                            onPressed: _send,
                             )
                           : IconButton(
-                              tooltip: 'Record a voice message',
-                              icon: const Icon(Ic.mic, color: Palette.soft),
-                              onPressed: _record,
+                            tooltip: 'Record a voice message',
+                            icon: const Icon(Ic.mic, color: Palette.soft),
+                            onPressed: _record,
                             ),
                     ),
                   ],

@@ -6,6 +6,7 @@ class ServerClock {
   static const _maxSamples = 8;
 
   final List<({double offset, double roundTrip})> _samples = [];
+  bool _outdated = false;
 
   bool get isReady => _samples.isNotEmpty;
 
@@ -25,6 +26,8 @@ class ServerClock {
   }) {
     final roundTrip = receivedMs - sentMs;
     if (roundTrip < 0) return;
+    if (_outdated) _samples.clear();
+    _outdated = false;
     _samples.add((
       offset: serverMs - (sentMs + roundTrip / 2),
       roundTrip: roundTrip,
@@ -33,6 +36,10 @@ class ServerClock {
   }
 
   double serverNow(double localMs) => localMs + (isReady ? _offset : 0);
+
+  /// For after a sleep, when a phone's monotonic time stands still. What is
+  /// known stays in use until the first new measurement replaces it.
+  void renew() => _outdated = true;
 
   void reset() => _samples.clear();
 }

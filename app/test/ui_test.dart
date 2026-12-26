@@ -210,6 +210,20 @@ void main() {
     expect(button().onPressed, isNotNull);
   });
 
+  testWidgets('the welcome form stays below the logo while typing', (tester) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(720, 1600);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+    addTearDown(tester.view.reset);
+    final model = AppModel(Api(Uri.parse('http://test')));
+    await tester.pumpWidget(
+      MaterialApp(theme: buildTheme(), home: WelcomeScreen(model: model)),
+    );
+    final form = tester.getRect(find.byType(SingleChildScrollView));
+    final logo = tester.getRect(find.byType(AppBarMark));
+    expect(form.top, greaterThanOrEqualTo(logo.bottom));
+  });
+
   testWidgets('chat groups messages and hides blocked people', (tester) async {
     final room = await show(
       tester,
@@ -573,6 +587,83 @@ void main() {
     }
     expect(room.positionMs.value, 50000);
     await tester.pump(const Duration(milliseconds: 400));
+    await finish(tester, room);
+  });
+
+  testWidgets('a picture can be sent with a phone on its side', (tester) async {
+    for (final height in [92.0, 170.0, 400.0]) {
+      final room = await show(
+        tester,
+        snapshot(),
+        (r) => Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            height: height,
+            child: ChatPanel(room: r, onDone: () {}, cramped: height < 100),
+          ),
+        ),
+      );
+      final field = tester.widget<TextField>(find.byType(TextField));
+      await tester.runAsync(() async {
+        field.contentInsertionConfiguration!.onContentInserted(
+          KeyboardInsertedContent(
+            mimeType: 'image/png',
+            uri: 'content://picture',
+            data: img.encodePng(img.Image(width: 20, height: 20)),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      });
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byTooltip('Remove picture'), findsOneWidget);
+      final panel = tester.getRect(find.byType(ChatPanel));
+      for (final tip in ['Send', 'Remove picture']) {
+        final button = tester.getRect(find.byTooltip(tip));
+        expect(panel.contains(button.topLeft) && button.bottom <= panel.bottom, isTrue,
+            reason: '$tip shows at $height');
+      }
+      await finish(tester, room);
+    }
+  });
+
+  testWidgets('an unfinished message survives a look at another tab', (tester) async {
+    final room = await show(
+      tester,
+      snapshot(),
+      (r) => ChatPanel(room: r, onDone: () {}),
+    );
+    await tester.enterText(find.byType(TextField), 'half a thou');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: ChatPanel(room: room, onDone: () {})),
+    ));
+    expect(find.text('half a thou'), findsOneWidget);
+    await finish(tester, room);
+  });
+
+  testWidgets('a sent message does not come back when the phone turns', (tester) async {
+    final room = await show(
+      tester,
+      snapshot(),
+      (r) => ChatPanel(key: const ValueKey('upright'), room: r, onDone: () {}),
+    );
+    await tester.enterText(find.byType(TextField), 'half a thou');
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ChatPanel(key: const ValueKey('sideways'), room: room, onDone: () {}),
+      ),
+    ));
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'half a thou');
+    await tester.enterText(find.byType(TextField), 'sent');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ChatPanel(key: const ValueKey('again'), room: room, onDone: () {}),
+      ),
+    ));
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
     await finish(tester, room);
   });
 

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'room/api.dart';
 import 'room/models.dart';
+import 'ui/platform.dart';
 
 /// Who is using the app. Lives as long as the app does.
 class AppModel extends ChangeNotifier {
@@ -34,6 +35,18 @@ class AppModel extends ChangeNotifier {
         MediaProvider.web => websitesEnabled,
         _ => true,
       };
+
+  /// A newer version of the app than this one, and where to get it.
+  ({String version, String address})? update;
+
+  /// Hides the news until the app is opened again.
+  void ignoreUpdate() {
+    _ignored = update?.version;
+    notifyListeners();
+  }
+
+  String? _ignored;
+  bool get showsUpdate => update != null && update!.version != _ignored;
 
   static const _noticeKey = 'streaming-notice';
 
@@ -78,9 +91,14 @@ class AppModel extends ChangeNotifier {
 
   Future<void> _refreshFlags() async {
     try {
-      final next = await api.flags();
-      if (mapEquals(next, _flags)) return;
-      _flags = next;
+      final next = await api.config();
+      final version = next.version;
+      final found = version != null && next.download != null && isNewer(version)
+          ? (version: version, address: next.download!)
+          : null;
+      if (mapEquals(next.flags, _flags) && found == update) return;
+      _flags = next.flags;
+      update = found;
       notifyListeners();
     } on Object {
       // Offline: keep the last known settings.

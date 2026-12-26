@@ -2,7 +2,7 @@
 ;   iscc /DVersion=1.0.0 "/DRuntime=<folder with vcruntime140.dll>" installer.iss
 ; It installs for the current user only, so no administrator is needed.
 #ifndef Version
-  #define Version "0.1.1"
+  #define Version "0.1.2"
 #endif
 
 [Setup]
