@@ -694,12 +694,19 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             child: Row(
             children: [
               Expanded(
-                child: Row(
-                  children: [
-                    _tabButton(SideTab.chat, 'Chat', dot: _room.unread > 0),
-                    _tabButton(SideTab.people, 'People', count: room.members.length),
-                    _tabButton(SideTab.queue, 'Up next', count: room.queue.length),
-                  ],
+                // Each tab takes the room its word needs, and all three shrink
+                // a little together where that is too much.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _tabButton(SideTab.chat, 'Chat', dot: _room.unread > 0),
+                      _tabButton(SideTab.people, 'People', count: room.members.length),
+                      _tabButton(SideTab.queue, 'Up next', count: room.queue.length),
+                    ],
+                  ),
                 ),
               ),
               IconButton(
@@ -759,44 +766,39 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // Three tabs have to share a narrow phone, so these grow only a little.
     final scale = MediaQuery.textScalerOf(context);
     final large = scale.scale(10) > 12;
-    return Flexible(
-      child: Semantics(
-        selected: selected,
-        button: true,
-        child: Pressable(
-          onTap: () => _openTab(tab),
-          radius: Shape.small,
-          padding: EdgeInsets.zero,
-          child: AnimatedContainer(
-            duration: Motion.quick,
-            constraints: BoxConstraints(minHeight: isDesktop ? 30 : 40),
-            padding: const EdgeInsets.symmetric(horizontal: 9),
-            decoration: BoxDecoration(
-              color: selected ? Palette.hover : null,
-              borderRadius: Shape.small,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.fade,
-                    softWrap: false,
-                    textScaler: scale.clamp(maxScaleFactor: 1.25),
-                    style: Type.label.copyWith(
-                      color: selected ? Palette.text : Palette.soft,
-                    ),
-                  ),
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Pressable(
+        onTap: () => _openTab(tab),
+        radius: Shape.small,
+        padding: EdgeInsets.zero,
+        child: AnimatedContainer(
+          duration: Motion.quick,
+          constraints: BoxConstraints(minHeight: isDesktop ? 30 : 40),
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          decoration: BoxDecoration(
+            color: selected ? Palette.hover : null,
+            borderRadius: Shape.small,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                textScaler: scale.clamp(maxScaleFactor: 1.25),
+                style: Type.label.copyWith(
+                  color: selected ? Palette.text : Palette.soft,
                 ),
-                if (count > 0 && !large) ...[
-                  const SizedBox(width: 6),
-                  Text('$count', style: Type.digits.copyWith(color: Palette.muted)),
-                ],
-                if (dot) ...[const SizedBox(width: 6), const _Dot()],
+              ),
+              if (count > 0 && !large) ...[
+                const SizedBox(width: 6),
+                Text('$count', style: Type.digits.copyWith(color: Palette.muted)),
               ],
-            ),
+              if (dot) ...[const SizedBox(width: 6), const _Dot()],
+            ],
           ),
         ),
       ),
